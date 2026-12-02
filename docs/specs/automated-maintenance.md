@@ -1,6 +1,6 @@
 # Automated maintenance: bot pull requests and audit exceptions
 
-Status: draft
+Status: agreed
 
 ## Goal
 
@@ -24,9 +24,16 @@ merging in zbeul, where auto-merge isn't available.
 - **Bot pull requests** are the ones this acts on: Renovate's (`renovate/*`),
   the sync from the starter (`sync-from-starter`) and the audit exceptions'
   (`audit-exceptions`). A person's pull request is never touched.
-- **A token that triggers workflows** pushes and merges. The default token's
-  pushes start no CI and its merges start no workflow on `main`, so this uses
-  `STARTER_SYNC_TOKEN` (or a GitHub App token), as the sync does already.
+- **A GitHub App, the bot**, pushes and merges. The default token's pushes
+  start no CI and its merges start no workflow on `main`; the app's do, and
+  they show as the bot's, not a person's. Workflows get a short-lived token
+  with `actions/create-github-app-token` from `BOT_APP_ID` and
+  `BOT_APP_PRIVATE_KEY`. Setup, once, by the owner (it goes in
+  `docs/new-project.md` too): create the app under skyrix-lang (no webhook;
+  repository permissions Contents, Pull requests, Issues and Workflows read
+  and write, Checks and Actions read; installable on any account), generate a
+  private key, install it on every project (Fexoda's too), and add the two
+  secrets to each repository.
 - **Claude** (`claude-code-action`, `CLAUDE_CODE_OAUTH_TOKEN`) fixes and
   resolves; it never merges. Merging is a plain job that checks the rules
   below, so what lands on `main` doesn't depend on a model's judgment.
@@ -57,7 +64,15 @@ fixed version, `until`, `ships`), the one place exceptions live; it writes
 
 For each advisory the audit reports:
 
-- **A fixed version exists and is younger than 7 days:** add an exception
+- **Critical, the package ships, and the fix has npm provenance:** upgrade
+  now rather than wait. The fixed version, exactly that one, is allowed past
+  the age gate (`npmPreapprovedPackages`), the package is upgraded, and the
+  pull request merges once green (step 5). An issue labelled
+  `audit-exception` says the gate was bypassed, for which version and why.
+  Provenance (a build attested by the package's own CI) is the guard against
+  a hijacked maintainer account publishing a "security fix": without it, the
+  next rule applies.
+- **Otherwise, a fixed version exists and is younger than 7 days:** add an exception
   until the day it turns 7 days old, plus one. `ships` says whether the
   package ends up in the image (`yarn why` from the BFF and web workspaces'
   production dependencies). If it does, also open an issue labelled
@@ -76,7 +91,8 @@ on its own; any change goes in one `audit-exceptions` pull request.
 Why it's acceptable: the 7-day gate guards against a malicious new release; an
 exception keeps a version with a known, public flaw for at most 7 days while
 the fix ages. That is bounded but not zero, which is why a shipped dependency
-also opens an issue.
+also opens an issue, and why a critical flaw in one is fixed at once when the
+fix's provenance can be checked.
 
 ### 3. Claude fixes red bot pull requests
 
@@ -131,16 +147,27 @@ None.
 
 ## Tests
 
-- `audit-exceptions.test.ts`: adds an exception for a fix younger than 7 days,
+- `audit-exceptions.test.ts`: upgrades at once a critical, shipped package
+  whose fix has provenance, allowing only that version; falls back to an
+  exception without provenance, when not critical, or when it doesn't ship;
+  adds an exception for a fix younger than 7 days,
   with the right `until`; none for an older fix; none without a fix; removes
   an expired one; marks `ships` from production dependencies.
 - The merge job's rules as a tested function: refuses a red check, a stale
   head, a conflict, a change request, a held nightly; merges otherwise.
 - Each workflow tried once on a throwaway pull request in the starter.
 
+## Decisions
+
+Agreed with the owner on 2026-12-02:
+
+1. The bot is a GitHub App (see "Users and access").
+2. Claude runs at most 20 times a day per repository; past that, the pull
+   request waits and the nightly issue says so.
+3. zbeul keeps its own deviations (nightly started by the server's cron).
+4. A critical flaw in a shipped dependency is fixed at once when the fix has
+   npm provenance, instead of waiting for the age gate.
+
 ## Open questions
 
-1. Token: keep using `STARTER_SYNC_TOKEN` (a person's token) or create a
-   GitHub App for the bot (its own identity, finer permissions)?
-2. Cost limits: a cap on Claude runs per day per repository?
-3. zbeul's own deviations (nightly started by the server): kept as they are.
+None.
