@@ -96,6 +96,36 @@ person. Adding `hold` turns GitHub's auto-merge off as well, within a minute;
 add it before CI finishes. A test (`scripts/conflict-markers.test.ts`, in
 `yarn verify`) fails on any conflict marker left in a tracked file.
 
+### Bot pull requests fix themselves
+
+The **Bot fix** workflow (`scripts/bot-fix.ts` plans it from the state of
+the pull requests and of the last nightly, hourly and after CI, a nightly or
+a push to `main`) keeps them moving without a session:
+
+- a bot's pull request in conflict with `main` gets `main` merged in:
+  `yarn.lock` and the generated client are taken from `main` and rebuilt
+  (`yarn install`, `yarn api:generate`), and Claude resolves any other file.
+  Renovate's own pull requests are left to Renovate, which rebases them;
+- a bot's pull request whose CI failed gets a fix from Claude, unless the only
+  failure is the red nightly's hold;
+- a red nightly gets a fix proposed on `nightly-fix`, unless only the audit
+  (the audit exceptions workflow), the deploy or the backup failed.
+
+Claude never pushes or merges, and the bot's token never shares a machine
+with the branch's code: the **Fix** job runs Claude, installs and tests with
+no write token and hands over a git bundle; the **Push** job, on a clean
+runner with `main`'s code only, checks it again (`yarn bot-fix check`: the
+fix job's own commits on the judged commit, no conflict marker, no package
+going back) and only then mints the token and pushes. A change to a protected
+file (tests, `e2e/`, `scripts/`, `docker/`, configs, `.yarnrc.yml`, the audit,
+coverage and Renovate files, anything in a `package.json` but its version, so a new dependency) is pushed with the
+`hold` label for a person; one to `.github/` is never pushed, since a workflow
+a bot edited would run with the secrets, and stays in the run's artifact. CI
+runs again on whatever is pushed. Pull requests labelled `hold` are left
+alone; three attempts per pull request, then a person takes over; Claude runs
+at most 20 times a day per repository. It needs the bot app's secrets and
+`CLAUDE_CODE_OAUTH_TOKEN` (or `ANTHROPIC_API_KEY`).
+
 ### The nightly
 
 `.github/workflows/nightly.yml` runs at 01:13, Paris time, on `main` as it is

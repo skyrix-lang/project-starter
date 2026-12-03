@@ -111,6 +111,33 @@ export function botBranch(headRef: string): BotBranch | undefined {
   return BOT_BRANCHES.find((branch) => branch.pattern.test(headRef));
 }
 
+/**
+ * why a pull request isn't a bot's, if it isn't: a bot branch of this
+ * repository, opened by that bot (the sync: by anyone, judged by its
+ * commits), every commit by a bot. the fix and merge workflows only act on
+ * a bot's pull requests (docs/specs/automated-maintenance.md).
+ */
+export function notABot(
+  pr: Pick<
+    PullRequest,
+    "headRepository" | "headRef" | "author" | "commitAuthors"
+  >,
+  repository: string,
+  botLogin: string,
+): string | undefined {
+  if (pr.headRepository !== repository) return "from a fork";
+  const branch = botBranch(pr.headRef);
+  if (!branch) return "not a bot's branch";
+  const openers = branch.openedBy?.(botLogin);
+  if (openers && !openers.includes(pr.author))
+    return `opened by ${pr.author}, not a bot`;
+  const allowed = [...BOT_COMMITTERS, botLogin];
+  const person = pr.commitAuthors.find((login) => !allowed.includes(login));
+  if (person !== undefined)
+    return `has a commit by ${person || "an unknown author"}, not a bot`;
+  return undefined;
+}
+
 /** whether a pull request merges now, and if not, why. */
 export function decide(input: {
   pullRequest: PullRequest;
@@ -124,16 +151,9 @@ export function decide(input: {
 }): Decision {
   const { pullRequest: pr } = input;
   const wait = (reason: string): Decision => ({ merge: false, reason });
-  if (pr.headRepository !== input.repository) return wait("from a fork");
-  const branch = botBranch(pr.headRef);
-  if (!branch) return wait("not a bot's branch");
-  const openers = branch.openedBy?.(input.botLogin);
-  if (openers && !openers.includes(pr.author))
-    return wait(`opened by ${pr.author}, not a bot`);
-  const allowed = [...BOT_COMMITTERS, input.botLogin];
-  const person = pr.commitAuthors.find((login) => !allowed.includes(login));
-  if (person !== undefined)
-    return wait(`has a commit by ${person || "an unknown author"}, not a bot`);
+  const notBot = notABot(pr, input.repository, input.botLogin);
+  if (notBot) return wait(notBot);
+  const branch = botBranch(pr.headRef)!;
   if (
     pr.headRef.startsWith("renovate/") &&
     !pr.body.includes(RENOVATE_AUTOMERGE)
@@ -275,9 +295,10 @@ function read(
       conclusion,
       app: app?.slug ?? "",
     }));
-  const statuses = gh<{ statuses: Status[] }>(
+  const statuses = all<Status>(
     `repos/${repository}/commits/${pullRequest.headSha}/status`,
-  ).statuses.map(({ context, state }) => ({ context, state }));
+    "statuses",
+  ).map(({ context, state }) => ({ context, state }));
   const reviews = all<{
     user: { login: string } | null;
     state: string;
@@ -341,9 +362,7 @@ function main(argv: string[]): void {
               "--repo",
               repository,
             ],
-            {
-              env: asBot,
-            },
+            { stdio: ["ignore", "pipe", "pipe"], env: asBot },
           );
           console.log(`${name}: auto-merge turned off (${HOLD_LABEL}).`);
         }
