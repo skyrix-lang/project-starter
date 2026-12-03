@@ -192,8 +192,10 @@ and whenever you click **Run workflow** in the project's Actions tab.
    included: GitHub's auto-merge for a clean one, the **Merge when green**
    workflow for the rest and in private repositories (the bot app's secrets
    needed, docs/specs/automated-maintenance.md). Conflict markers left in a
-   file fail CI, so those wait for you. To review a sync first, add the
-   `hold` label to its pull request: nothing merges it while it's there.
+   file fail `yarn verify` (`scripts/conflict-markers.test.ts`), and a sync
+   listing conflicts left to resolve never merges by itself. To review a sync
+   first, add the `hold` label to its pull request before CI finishes: it
+   also turns GitHub's auto-merge off.
 
 When the starter has nothing new, it does nothing. In the starter itself (no
 `.starter.json`) it does nothing either.

@@ -89,7 +89,12 @@ majors are left out: Renovate marks them "Automerge: Disabled". It works in
 private repositories, where GitHub's auto-merge may not exist, and needs the
 bot app's secrets (docs/new-project.md, "Secrets"). To keep one from merging,
 add the `hold` label. `yarn merge-when-green --dry-run` (with `GH_REPO` set)
-says what it would do.
+says what it would do. Only pull requests opened by their bot whose commits
+are all by bots merge this way (the sync, opened with a person's token, is
+judged by its commits): a person's commit on a Renovate branch keeps it for a
+person. Adding `hold` turns GitHub's auto-merge off as well, within a minute;
+add it before CI finishes. A test (`scripts/conflict-markers.test.ts`, in
+`yarn verify`) fails on any conflict marker left in a tracked file.
 
 ### The nightly
 

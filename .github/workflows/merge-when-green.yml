@@ -4,27 +4,36 @@ name: Merge when green
 # audit exceptions, a nightly fix) once their checks pass on the current
 # head, with no conflict and no review asking for changes, in public and
 # private repositories alike (scripts/merge-when-green.ts,
-# docs/specs/automated-maintenance.md step 5). renovate's majors still wait
-# for a person. github's auto-merge, where there is one, does the same for
-# the pull requests it covers; this catches the rest, private ones included.
+# docs/specs/automated-maintenance.md step 5). renovate's majors, pull
+# requests a person committed to and those labelled `hold` wait for a person;
+# a `hold` label also turns github's auto-merge off.
 #
-# runs when ci finishes, when a review is left, and every hour in case one
-# of those was missed. needs the bot app (BOT_APP_ID, BOT_APP_PRIVATE_KEY):
-# its merges start main's workflows, the default token's don't. without it,
-# it does nothing.
+# every trigger here runs main's copy of this file and of the script, never
+# a pull request's: workflow_run, schedule and pull_request_target all run
+# from the default branch, and nothing below checks out a pull request.
+# (pull_request_review would run the pull request's own copy, with secrets.)
+#
+# runs when ci finishes, when a label is added (for `hold`), and every hour.
+# reads with the workflow's token; merges as the bot app (BOT_APP_ID,
+# BOT_APP_PRIVATE_KEY), whose merges start main's workflows. without the
+# app, it does nothing.
 
 on:
   workflow_run:
     workflows: [CI]
     types: [completed]
-  pull_request_review:
-    types: [submitted, dismissed]
+  pull_request_target:
+    types: [labeled]
   schedule:
     - cron: "41 * * * *"
   workflow_dispatch:
 
 permissions:
   contents: read
+  pull-requests: read
+  checks: read
+  statuses: read
+  issues: read
 
 concurrency:
   group: merge-when-green
@@ -35,6 +44,9 @@ env:
 
 jobs:
   merge:
+    # the name scripts/merge-when-green.ts ignores (OWN_CHECK)
+    name: Merge when green
+    if: github.event_name != 'pull_request_target' || github.event.label.name == 'hold'
     runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
@@ -48,11 +60,14 @@ jobs:
         with:
           app-id: ${{ secrets.BOT_APP_ID }}
           private-key: ${{ secrets.BOT_APP_PRIVATE_KEY }}
-      # main's copy of the rules, never a pull request's
+          # only what merging needs
+          permission-contents: write
+          permission-pull-requests: write
       - if: env.HAS_BOT == 'true'
         uses: actions/checkout@v7
         with:
-          ref: main
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
       - if: env.HAS_BOT == 'true'
         run: corepack enable
       - if: env.HAS_BOT == 'true'
@@ -65,5 +80,7 @@ jobs:
       - if: env.HAS_BOT == 'true'
         run: yarn merge-when-green
         env:
-          GH_TOKEN: ${{ steps.token.outputs.token }}
+          GH_TOKEN: ${{ github.token }}
+          MERGE_TOKEN: ${{ steps.token.outputs.token }}
+          BOT_LOGIN: ${{ steps.token.outputs.app-slug }}[bot]
           GH_REPO: ${{ github.repository }}
