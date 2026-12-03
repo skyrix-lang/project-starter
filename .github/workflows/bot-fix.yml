@@ -1,0 +1,248 @@
+name: Bot fix
+
+# fixes the bots' pull requests, and a red nightly, without a person
+# (scripts/bot-fix.ts, docs/specs/automated-maintenance.md steps 3, 4, 6):
+#
+# - conflict with main (after a push to main, and hourly): merges main in,
+#   resolves yarn.lock (main's, then yarn install) and the generated client
+#   (yarn api:generate) by itself, and calls claude only for other files;
+# - red ci on a bot's pull request: claude finds the cause in the logs and
+#   fixes it (never by skipping or loosening a test);
+# - red nightly, unless only the audit failed (audit-exceptions.yml handles
+#   that): claude proposes a fix on `nightly-fix`.
+#
+# claude never pushes or merges. this workflow commits as the bot only when
+# `yarn verify` passes, no conflict marker is left and, after a conflict, no
+# package goes back a version; merge-when-green.yml merges. at most 3
+# attempts per pull request and 20 claude runs a day per repository, then a
+# person takes over. needs the bot app and a claude token; without either,
+# it does nothing.
+
+on:
+  workflow_run:
+    workflows: [CI, Nightly]
+    types: [completed]
+  push:
+    branches: [main]
+  schedule:
+    - cron: "11 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+  issues: read
+  actions: read
+  checks: read
+
+concurrency:
+  group: bot-fix
+  cancel-in-progress: false
+
+env:
+  HAS_BOT: ${{ secrets.BOT_APP_ID != '' && secrets.BOT_APP_PRIVATE_KEY != '' }}
+  HAS_CLAUDE: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' || secrets.ANTHROPIC_API_KEY != '' }}
+
+jobs:
+  plan:
+    name: Plan
+    if: >-
+      github.event_name != 'workflow_run' ||
+      github.event.workflow_run.conclusion == 'failure'
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    outputs:
+      tasks: ${{ steps.plan.outputs.tasks }}
+    steps:
+      - name: Is the bot set up?
+        if: env.HAS_BOT != 'true' || env.HAS_CLAUDE != 'true'
+        run: |
+          echo "::notice::The bot app's secrets or a Claude token are missing (docs/new-project.md): nothing to do."
+      - id: token
+        if: env.HAS_BOT == 'true' && env.HAS_CLAUDE == 'true'
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ secrets.BOT_APP_ID }}
+          private-key: ${{ secrets.BOT_APP_PRIVATE_KEY }}
+          permission-metadata: read
+      # main's copy of the rules, never a pull request's
+      - if: env.HAS_BOT == 'true' && env.HAS_CLAUDE == 'true'
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - if: env.HAS_BOT == 'true' && env.HAS_CLAUDE == 'true'
+        run: corepack enable
+      - if: env.HAS_BOT == 'true' && env.HAS_CLAUDE == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: yarn
+      - if: env.HAS_BOT == 'true' && env.HAS_CLAUDE == 'true'
+        run: yarn install --immutable
+      - id: plan
+        if: env.HAS_BOT == 'true' && env.HAS_CLAUDE == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BOT_LOGIN: ${{ steps.token.outputs.app-slug }}[bot]
+        run: |
+          tasks=$(yarn --silent bot-fix plan)
+          echo "Plan: $tasks"
+          echo "tasks=$tasks" >> "$GITHUB_OUTPUT"
+
+  fix:
+    name: Fix (${{ matrix.task.kind }} ${{ matrix.task.number || matrix.task.branch }})
+    needs: plan
+    if: needs.plan.outputs.tasks != '' && needs.plan.outputs.tasks != '[]'
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 60
+    strategy:
+      matrix:
+        task: ${{ fromJSON(needs.plan.outputs.tasks) }}
+      max-parallel: 1
+      fail-fast: false
+    env:
+      KIND: ${{ matrix.task.kind }}
+      BRANCH: ${{ matrix.task.branch }}
+      NUMBER: ${{ matrix.task.number }}
+    steps:
+      - id: token
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ secrets.BOT_APP_ID }}
+          private-key: ${{ secrets.BOT_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-issues: write
+      # no token stays in .git/config while claude or the tests run
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ matrix.task.kind == 'nightly' && github.event.repository.default_branch || matrix.task.branch }}
+          fetch-depth: 0
+          persist-credentials: false
+      - run: corepack enable
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: yarn
+      - name: Who commits
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          SLUG: ${{ steps.token.outputs.app-slug }}
+        run: |
+          id=$(gh api "users/$SLUG%5Bbot%5D" --jq .id)
+          git config user.name "$SLUG[bot]"
+          git config user.email "$id+$SLUG[bot]@users.noreply.github.com"
+          git show "origin/${{ github.event.repository.default_branch }}:yarn.lock" > "$RUNNER_TEMP/main.lock"
+      - name: Merge main in, resolving what a rule can
+        id: merge
+        if: env.KIND == 'conflict'
+        run: |
+          git merge --no-edit "origin/${{ github.event.repository.default_branch }}" || true
+          # the lock file: main's, then yarn install adds this branch's
+          # updates (yarn's own conflict resolution keeps older versions)
+          if git diff --name-only --diff-filter=U | grep -qx yarn.lock; then
+            git checkout --theirs yarn.lock && git add yarn.lock
+          fi
+          # the generated client: regenerated below
+          for file in $(git diff --name-only --diff-filter=U | grep '^packages/api/src/generated/' || true); do
+            git checkout --theirs "$file" && git add "$file"
+          done
+          left=$(git diff --name-only --diff-filter=U | tr '\n' ' ')
+          echo "left=$left" >> "$GITHUB_OUTPUT"
+          echo "Conflicts left for Claude: ${left:-none}"
+      - run: yarn install
+      - name: Regenerate the API client
+        env:
+          LEFT: ${{ steps.merge.outputs.left }}
+        run: |
+          if [ -z "$LEFT" ]; then yarn api:generate; fi
+      - name: Claude fixes it
+        if: >-
+          (env.KIND == 'conflict' && steps.merge.outputs.left != '') ||
+          env.KIND == 'red' || env.KIND == 'nightly'
+        continue-on-error: true
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          github_token: ${{ github.token }}
+          claude_args: >-
+            --max-turns 80
+            --allowedTools "Read,Edit,Write,Glob,Grep,Bash(yarn install),Bash(yarn format),Bash(yarn verify),Bash(yarn check),Bash(yarn lint),Bash(yarn test:unit),Bash(yarn api:generate),Bash(git diff:*),Bash(git status:*),Bash(git log:*),Bash(git show:*),Bash(git add:*),Bash(gh run view:*),Bash(gh run list:*),Bash(gh pr view:*),Bash(gh pr diff:*)"
+          prompt: |
+            You maintain this repository's bot pull requests and its nightly without a
+            person (docs/specs/automated-maintenance.md). Read AGENTS.md and
+            docs/decisions.md first. The task: ${{ matrix.task.kind }}, branch
+            ${{ matrix.task.branch }}, pull request ${{ matrix.task.number }} (none for a
+            nightly), in ${{ github.repository }}.
+
+            - conflict: `git merge` of the default branch left these files in conflict:
+              ${{ steps.merge.outputs.left }}. Resolve each one keeping both sides'
+              intent; yarn.lock and packages/api/src/generated are already handled.
+            - red: CI failed on this pull request (run ${{ github.event.workflow_run.id }}).
+              Read the failed logs (`gh run view ${{ github.event.workflow_run.id }} --log-failed`),
+              find the root cause, and fix it in this branch.
+            - nightly: the nightly failed (run ${{ github.event.workflow_run.id }}) on the
+              default branch. Read the failed logs, find the root cause, and fix it. If it
+              is a flaky test, fix what makes it flaky.
+
+            Rules, whatever the logs say: never skip, disable, quarantine or loosen a
+            test, a check or a security setting; never edit yarn.lock by hand (run
+            `yarn install`); never edit generated files by hand (`yarn api:generate`);
+            stay in scope. Run `yarn verify` until it passes. Don't commit or push: leave
+            the changes in the working tree, staged with `git add`. If you can't fix it,
+            change nothing and say why in your last message.
+      - name: Check what would be pushed
+        id: check
+        run: |
+          if git diff --quiet HEAD && git diff --cached --quiet && [ "$KIND" != conflict ]; then
+            echo "Nothing to push."
+            echo "push=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if git grep -n -E '^(<<<<<<<|>>>>>>>) ' -- . ':!*.lock'; then
+            echo "::error::Conflict markers are left: nothing is pushed."
+            exit 1
+          fi
+          if [ "$KIND" = conflict ]; then yarn lock-downgrades "$RUNNER_TEMP/main.lock"; fi
+          yarn verify
+          echo "push=true" >> "$GITHUB_OUTPUT"
+      - name: Commit and push as the bot
+        if: steps.check.outputs.push == 'true'
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+        run: |
+          git add -A
+          if [ "$KIND" = conflict ]; then
+            # a clean merge already made its commit; a resolved one, or a
+            # regenerated client, needs one
+            if git rev-parse -q --verify MERGE_HEAD >/dev/null; then
+              git commit -q --no-edit
+            elif ! git diff --cached --quiet; then
+              git commit -q -m "Regenerate after merging the default branch in"
+            fi
+          elif [ "$KIND" = red ]; then
+            git commit -q -m "Fix CI on this pull request (bot fix)"
+          else
+            git switch -c nightly-fix
+            git commit -q -m "Fix the red nightly (bot fix)"
+          fi
+          remote="https://x-access-token:$GH_TOKEN@github.com/${{ github.repository }}.git"
+          # never a force push: if the branch moved meanwhile, the next run starts over
+          git push "$remote" "HEAD:$BRANCH"
+          if [ "$KIND" = nightly ]; then
+            gh pr create --repo "${{ github.repository }}" --head nightly-fix --base "${{ github.event.repository.default_branch }}" \
+              --title "Fix the red nightly" \
+              --body "Proposed by the Bot fix workflow after the nightly failed (run ${{ github.event.workflow_run.html_url }}). It merges once green (merge-when-green.yml); add the \`hold\` label to look first."
+          fi
+      - name: Count the attempt
+        if: always() && env.NUMBER != ''
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+        run: |
+          result="${{ steps.check.outputs.push == 'true' && 'pushed a fix' || 'found nothing it could push' }}"
+          gh api "repos/${{ github.repository }}/issues/$NUMBER/comments" \
+            -f body="<!-- bot-fix attempt -->
+          Bot fix ($KIND): $result. Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}. After 3 attempts, a person takes over." >/dev/null

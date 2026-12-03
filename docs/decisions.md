@@ -139,6 +139,20 @@ expects SBOMs and vulnerability handling for delivered software.
 **Revisit when:** a dependency truly needs its install script: allow that one
 package in `dependenciesMeta`, never globally.
 
+## A red nightly's fix merges without a person
+
+The Bot fix workflow has Claude propose a fix for a red nightly, on
+`nightly-fix`, and it merges like any bot pull request once green. Claude also
+fixes the bots' red pull requests and resolves their conflicts. Claude never
+pushes or merges itself: the workflow commits as the bot only after
+`yarn verify`, with no conflict marker and no package going back a version.
+**Why:** the owner's call (2026-12-02), reversing "a fix for a red nightly
+waits for a person" (`docs/specs/nightly-and-release.md`): the nightly, CI and
+the review are the checks, and the 3-attempt and 20-runs-a-day limits keep a
+loop from running up costs.
+**Revisit when:** a fix that passed CI hides a real problem, or the limits are
+hit often.
+
 ## Bot pull requests merge by rule, not by a model
 
 `scripts/merge-when-green.ts` merges a bot's pull request (Renovate non-major,

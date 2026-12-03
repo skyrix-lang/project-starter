@@ -20,7 +20,8 @@ instead of sitting in the Actions tab.
     GitHub Release, and `packages: read` to pull the tested image on the
     runner (step d).
 - **Claude**, when a nightly fails, opens a pull request with a fix. It never
-  merges it: a fix for a red nightly waits for a person.
+  merges it: a fix for a red nightly waits for a person. (Reversed on
+  2026-12-02: it merges once green, docs/specs/automated-maintenance.md.)
 - Every project made from the starter (zbeul, platform-booking, relaxason)
   gets this through the sync. Nothing new runs until a project turns it on, as
   with the deploy today (`DEPLOY_SSH`).

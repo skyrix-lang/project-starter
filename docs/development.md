@@ -96,6 +96,27 @@ person. Adding `hold` turns GitHub's auto-merge off as well, within a minute;
 add it before CI finishes. A test (`scripts/conflict-markers.test.ts`, in
 `yarn verify`) fails on any conflict marker left in a tracked file.
 
+### Bot pull requests fix themselves
+
+The **Bot fix** workflow (`scripts/bot-fix.ts`) keeps the bots' pull requests
+and the nightly moving without a session:
+
+- a bot's pull request in conflict with `main` (checked after each push to
+  `main` and hourly) gets `main` merged in: `yarn.lock` is rebuilt from
+  `main`'s with `yarn install`, the generated client with `yarn api:generate`,
+  and Claude resolves any other file;
+- a bot's pull request whose CI failed gets a fix from Claude, unless the only
+  failure is the red nightly's hold;
+- a red nightly gets a fix proposed on `nightly-fix`, unless only the audit
+  failed (the audit exceptions workflow handles that).
+
+Claude never pushes or merges: the workflow commits as the bot only when
+`yarn verify` passes, no conflict marker is left and, after a conflict, no
+package went back a version (`yarn lock-downgrades`). Merge when green then
+merges. Three attempts per pull request, then a comment says a person takes
+over; Claude runs at most 20 times a day per repository. It needs the bot
+app's secrets and `CLAUDE_CODE_OAUTH_TOKEN`.
+
 ### The nightly
 
 `.github/workflows/nightly.yml` runs at 01:13, Paris time, on `main` as it is
