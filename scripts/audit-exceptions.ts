@@ -462,7 +462,12 @@ export function withBlock(yarnrc: string, block: string): string {
   return `${yarnrc.trimEnd()}\n\n${block}\n`;
 }
 
-/** why .yarnrc.yml and the record can't be trusted today, if they can't. */
+/**
+ * why .yarnrc.yml and the record can't be trusted today, if they can't. an
+ * entry fails the day after its `until`: on that day itself the workflow
+ * (21:17 utc) has the whole day to upgrade, and the nightly, which runs
+ * before it, mustn't go red first.
+ */
 export function problems(
   yarnrc: string,
   record: AuditRecord,
@@ -493,13 +498,13 @@ export function problems(
     }
   }
   for (const e of record.exceptions) {
-    if (e.until <= day(today))
+    if (e.until < day(today))
       found.push(
         `The exception for ${e.id} in ${e.package} ended on ${e.until}.`,
       );
   }
   for (const p of record.preapproved) {
-    if (p.until <= day(today))
+    if (p.until < day(today))
       found.push(
         `${p.package}@${p.version} is allowed past the age gate since ${p.until}, its last day.`,
       );
