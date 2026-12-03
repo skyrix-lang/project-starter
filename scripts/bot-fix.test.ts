@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   budgetLeft,
   manifestChanges,
+  onlyGenerated,
   nightlyNeedsFix,
   taskFor,
   verdict,
@@ -284,5 +285,26 @@ describe("manifestChanges", () => {
     expect(manifestChanges(undefined, before)).toEqual([
       "package.json (unreadable)",
     ]);
+  });
+});
+
+describe("onlyGenerated", () => {
+  it("is the whole fix when every change is in the generated client", () => {
+    expect(
+      onlyGenerated([
+        "packages/api/src/generated/api.ts",
+        "packages/api/src/generated/new.ts",
+      ]),
+    ).toBe(true);
+  });
+
+  it("isn't when nothing changed or anything else did", () => {
+    expect(onlyGenerated([])).toBe(false);
+    expect(
+      onlyGenerated([
+        "packages/api/src/generated/api.ts",
+        "apps/bff/src/app.ts",
+      ]),
+    ).toBe(false);
   });
 });

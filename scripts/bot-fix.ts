@@ -24,6 +24,7 @@
 // login.
 
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { downgrades } from "./lock-downgrades";
 import { botBranch, HOLD_LABEL, notABot, OWN_CHECK } from "./merge-when-green";
@@ -172,6 +173,13 @@ export const PROTECTED: RegExp[] = [
   /(^|\/)\.ox(lint|fmt)rc[^/]*$/,
   /^(\.nvmrc|\.mcp\.json|\.editorconfig)$/,
 ];
+
+export const GENERATED = "packages/api/src/generated/";
+
+/** whether regenerating the client was the whole fix: something changed, all of it generated. */
+export function onlyGenerated(paths: string[]): boolean {
+  return paths.length > 0 && paths.every((path) => path.startsWith(GENERATED));
+}
 
 const DEPENDENCY_FIELDS = [
   "dependencies",
@@ -582,7 +590,14 @@ function plan(): Task[] {
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const [command, repo] = process.argv.slice(2);
   if (command === "plan") process.stdout.write(`${JSON.stringify(plan())}\n`);
-  else if (command === "check" && repo)
+  else if (command === "only-generated") {
+    // the changed paths, nul-separated, on stdin (git status -z --porcelain)
+    const paths = readFileSync(0, "utf8")
+      .split("\0")
+      .filter(Boolean)
+      .map((entry) => entry.slice(3));
+    process.exit(onlyGenerated(paths) ? 0 : 1);
+  } else if (command === "check" && repo)
     process.stdout.write(`${JSON.stringify(check(repo))}\n`);
   else
     throw new Error(
