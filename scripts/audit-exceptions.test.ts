@@ -166,8 +166,8 @@ describe("fixFor", () => {
 });
 
 describe("trustedEarly", () => {
-  it("trusts a fix with provenance from the same repository as the release before it", () => {
-    expect(trustedEarly(trusted[1]!, trusted)).toBe(true);
+  it("trusts a fix with provenance from the same repository as the last release past the gate", () => {
+    expect(trustedEarly(trusted[1]!, trusted, today)).toBe(true);
   });
 
   it.each([
@@ -183,8 +183,16 @@ describe("trustedEarly", () => {
         release("8.0.0", 1, true, "github.com/attacker/tar"),
       ],
     ],
+    [
+      "when the release before it is fresh too, as a stolen token can publish two in a row",
+      [
+        release("7.5.22", 30, true),
+        release("7.5.99", 2, true, "github.com/attacker/tar"),
+        release("8.0.0", 1, true, "github.com/attacker/tar"),
+      ],
+    ],
   ])("doesn't trust it %s", (_, releases) => {
-    expect(trustedEarly(releases[1]!, releases)).toBe(false);
+    expect(trustedEarly(releases.at(-1)!, releases, today)).toBe(false);
   });
 });
 
@@ -439,10 +447,45 @@ describe("problems (yarn audit:exceptions --check, in the nightly)", () => {
     expect(problems(yarnrc, record, today)).toEqual([]);
   });
 
-  it("fails on its last day, even if the script never runs again", () => {
-    expect(problems(yarnrc, record, new Date("2026-12-07T00:30:00Z"))).toEqual([
+  it("fails the day after its last day, even if the script never runs again", () => {
+    expect(problems(yarnrc, record, new Date("2026-12-07T23:59:00Z"))).toEqual(
+      [],
+    );
+    expect(problems(yarnrc, record, new Date("2026-12-08T00:30:00Z"))).toEqual([
       "The exception for 1 in tar ended on 2026-12-07.",
     ]);
+  });
+
+  it("leaves the workflow time to upgrade a fix published late in the day", () => {
+    // published 2026-11-29 at 23:00: its exception lasts until 2026-12-07
+    const late = {
+      version: "8.0.0",
+      time: "2026-11-29T23:00:00Z",
+      provenance: false,
+    };
+    const input = {
+      advisories: [advisory()],
+      releases: { tar: [late] },
+      shipping: new Set<string>(),
+    };
+    const first = plan({
+      ...input,
+      existing: none,
+      today: new Date("2026-11-30T21:17:00Z"),
+    });
+    expect(first.exceptions.map((e) => e.until)).toEqual(["2026-12-07"]);
+    const kept = { exceptions: first.exceptions, preapproved: [] };
+    const block = withBlock("enableScripts: false\n", yarnrcBlock(kept));
+    // the nightly before the workflow on the last day: still green
+    expect(problems(block, kept, new Date("2026-12-07T00:13:00Z"))).toEqual([]);
+    // the workflow that evening: the fix is 7 days old, so it upgrades
+    const last = plan({
+      ...input,
+      existing: kept,
+      today: new Date("2026-12-07T21:17:00Z"),
+    });
+    expect(last.exceptions).toEqual([]);
+    expect(last.upgrades.map((u) => u.version)).toEqual(["8.0.0"]);
   });
 
   it("fails when the block disagrees with the record", () => {
