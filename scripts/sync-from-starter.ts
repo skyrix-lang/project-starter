@@ -56,6 +56,44 @@ export const SEED_ONLY = new Set([
   "audit-exceptions.json",
 ]);
 
+/** Blocks of a merged file that are always the project's: .yarnrc.yml's audit
+ * exceptions, which scripts/audit-exceptions.ts writes from the project's own
+ * audit-exceptions.json (seed-only, above). The starter's never land in a
+ * project: they would let past the age gate what the starter's audit chose.
+ * The markers are scripts/audit-exceptions.ts's (sync-from-starter.test.ts). */
+export const PROJECT_BLOCKS: Record<string, [start: string, end: string]> = {
+  ".yarnrc.yml": [
+    "# audit exceptions: written from audit-exceptions.json by scripts/audit-exceptions.ts, don't edit",
+    "# end of audit exceptions",
+  ],
+};
+
+/** The text without the path's project block (and the blank line before it). */
+export function withoutProjectBlock(path: string, text: string): string {
+  const markers = PROJECT_BLOCKS[path];
+  if (!markers) return text;
+  const start = text.indexOf(markers[0]);
+  const end = text.indexOf(markers[1], start);
+  if (start < 0 || end < 0) return text;
+  const before = text.slice(0, start).replace(/\n+$/, "\n");
+  return before + text.slice(end + markers[1].length).replace(/^\n/, "");
+}
+
+/** The result of a sync with the project's block put back, as the project had it. */
+export function keepProjectBlock(
+  path: string,
+  result: string,
+  project: string | undefined,
+): string {
+  const markers = PROJECT_BLOCKS[path];
+  if (!markers) return result;
+  const cleaned = withoutProjectBlock(path, result);
+  const start = project?.indexOf(markers[0]) ?? -1;
+  const end = start < 0 ? -1 : project!.indexOf(markers[1], start);
+  if (start < 0 || end < 0) return cleaned;
+  return `${cleaned.trimEnd()}\n\n${project!.slice(start, end + markers[1].length)}\n`;
+}
+
 /** What a project gets the first time a seeded file arrives, where the
  * starter's copy would be wrong for it: coverage minimums of 0, since the
  * starter's coverage isn't the project's (docs/development.md, "Coverage"). */
@@ -384,9 +422,16 @@ function main() {
       if (action.kind === "write") {
         if (!options.dryRun) {
           mkdirSync(dirname(path), { recursive: true });
+          const content = ours ? action.content : seeded(path, action.content);
           writeFileSync(
             path,
-            ours ? action.content : seeded(path, action.content),
+            PROJECT_BLOCKS[path]
+              ? keepProjectBlock(
+                  path,
+                  content.toString("utf8"),
+                  ours?.toString("utf8"),
+                )
+              : content,
           );
           if (mode(target, path) === "100755") chmodSync(path, 0o755);
         }
@@ -395,9 +440,12 @@ function main() {
       }
       // Both sides changed: three-way merge, as git does for a branch.
       const files = ["ours", "base", "theirs"].map((name) => join(tmp, name));
-      writeFileSync(files[0]!, ours ?? "");
-      writeFileSync(files[1]!, baseContent ?? "");
-      writeFileSync(files[2]!, theirs ?? "");
+      // the project's own blocks stay out of the merge, then go back as they were
+      const strip = (content: Buffer | string | undefined) =>
+        withoutProjectBlock(path, content?.toString() ?? "");
+      writeFileSync(files[0]!, strip(ours));
+      writeFileSync(files[1]!, strip(baseContent));
+      writeFileSync(files[2]!, strip(theirs));
       const merged = spawnSync(
         "git",
         [
@@ -417,7 +465,18 @@ function main() {
         skipped.push(`${path}: git merge-file failed`);
         continue;
       }
-      if (!options.dryRun) writeFileSync(path, merged.stdout);
+      if (!options.dryRun) {
+        writeFileSync(
+          path,
+          PROJECT_BLOCKS[path]
+            ? keepProjectBlock(
+                path,
+                merged.stdout.toString("utf8"),
+                ours?.toString(),
+              )
+            : merged.stdout,
+        );
+      }
       (merged.status > 0 ? conflicts : done.merged).push(path);
     }
 

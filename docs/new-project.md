@@ -138,6 +138,11 @@ Claude must never see these values: you paste them, `gh` sends them.
    permissions Contents, Pull requests, Issues and Workflows read and write,
    Checks and Actions read, installable on any account.
 
+   The same key goes in every repository: whoever can read one repository's
+   secrets can act as the bot on all of them, workflow files included. Give
+   write access to these repositories only to people you'd trust with all of
+   them, and generate a new key (then update every repository) if one leaks.
+
 What they do: `STARTER_SYNC_TOKEN` lets the sync workflow open pull requests
 that run CI (and push changes to workflow files), and lets the starter send
 the project its "sync now" signal. `CLAUDE_CODE_OAUTH_TOKEN` runs Claude on
