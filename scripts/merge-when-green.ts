@@ -322,6 +322,16 @@ function read(
   };
 }
 
+// github refused because something moved under the merge: the next run decides again
+const RACES = [
+  /Base branch was modified/i,
+  /Head branch was modified/i,
+  /already merged/i,
+];
+
+export const raced = (detail: string): boolean =>
+  RACES.some((race) => race.test(detail));
+
 function main(argv: string[]): void {
   const repository = process.env.GH_REPO;
   const botLogin = process.env.BOT_LOGIN ?? "";
@@ -389,10 +399,16 @@ function main(argv: string[]): void {
       console.log(`${name} merged.`);
     } catch (error) {
       // one pull request's trouble (a new push, a closed one, a 5xx) doesn't stop the others
-      failed = true;
       const detail =
         (error as { stderr?: Buffer | string }).stderr?.toString() ||
         String(error);
+      if (raced(detail)) {
+        console.log(
+          `#${listed.number} (${listed.head.ref}) moved during the merge, tried again next run: ${oneLine(detail)}`,
+        );
+        continue;
+      }
+      failed = true;
       console.log(
         `::warning::#${listed.number} (${listed.head.ref}): ${oneLine(detail)}`,
       );
