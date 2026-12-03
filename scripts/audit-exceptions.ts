@@ -6,7 +6,8 @@
 //
 // - critical, in a package that ships (bundled into the bff or the web app),
 //   and the fix is trusted (npm provenance, from the same source repository
-//   as the release before it, which had provenance too): upgrade now, letting
+//   as the last release already past the age gate, which had provenance
+//   too): upgrade now, letting
 //   that one version past npmMinimalAgeGate, and say so in an issue;
 // - otherwise, a fix younger than the gate: an exception until the day after
 //   the fix turns 7 days old, and an issue if the package ships;
@@ -220,21 +221,30 @@ export function fixFor(
 }
 
 /**
- * whether a fix can skip the age gate: npm provenance alone isn't enough,
- * since whoever holds a stolen npm token can point `repository` at their own
- * repository and publish from its ci with valid provenance. so the release
- * before it must have had provenance too, from the same repository.
+ * whether a fix can skip the age gate. npm provenance alone isn't enough:
+ * whoever holds a stolen npm token can point `repository` at their own
+ * repository and publish from its ci with valid provenance, and can publish
+ * two releases in a row. so trust is anchored on a release that has already
+ * passed the gate: the highest release below the fix that is at least
+ * `minimumAgeDays` old must have had provenance too, from the same repository.
  */
-export function trustedEarly(fix: Release, releases: Release[]): boolean {
+export function trustedEarly(
+  fix: Release,
+  releases: Release[],
+  today: Date,
+  minimumAgeDays = MINIMUM_AGE_DAYS,
+): boolean {
   if (!fix.provenance || !fix.repository) return false;
-  const previous = releases
+  const anchor = releases
     .filter((release) => parseVersion(release.version))
     .filter((release) => compareVersions(release.version, fix.version) < 0)
+    .filter(
+      (release) =>
+        today.getTime() - Date.parse(release.time) >= minimumAgeDays * DAY,
+    )
     .sort((a, b) => compareVersions(a.version, b.version))
     .at(-1);
-  return Boolean(
-    previous?.provenance && previous.repository === fix.repository,
-  );
+  return Boolean(anchor?.provenance && anchor.repository === fix.repository);
 }
 
 /** github.com/owner/name, from the shapes package.json's `repository` takes. */
@@ -337,7 +347,7 @@ export function plan(input: {
       young &&
       advisory.severity === "critical" &&
       ships &&
-      trustedEarly(fix, releases)
+      trustedEarly(fix, releases, input.today, minimumAgeDays)
     ) {
       upgrade(advisory, fix, true);
     } else if (young) {
@@ -389,7 +399,7 @@ export function plan(input: {
       body: [
         `Critical advisories ${early.advisories.join(", ")} in \`${early.package}\`, which ships in the image.`,
         "",
-        `Upgraded at once to ${early.version}${fix ? `, published ${fix.time.slice(0, 10)} with npm provenance from ${fix.repository}, as the release before it` : ""}. Only that version is allowed past npmMinimalAgeGate, until ${until}.`,
+        `Upgraded at once to ${early.version}${fix ? `, published ${fix.time.slice(0, 10)} with npm provenance from ${fix.repository}, like the last release past the age gate` : ""}. Only that version is allowed past npmMinimalAgeGate, until ${until}.`,
         "",
         "Opened by scripts/audit-exceptions.ts (docs/specs/automated-maintenance.md). Nothing to do unless you disagree.",
       ].join("\n"),

@@ -166,8 +166,8 @@ describe("fixFor", () => {
 });
 
 describe("trustedEarly", () => {
-  it("trusts a fix with provenance from the same repository as the release before it", () => {
-    expect(trustedEarly(trusted[1]!, trusted)).toBe(true);
+  it("trusts a fix with provenance from the same repository as the last release past the gate", () => {
+    expect(trustedEarly(trusted[1]!, trusted, today)).toBe(true);
   });
 
   it.each([
@@ -183,8 +183,16 @@ describe("trustedEarly", () => {
         release("8.0.0", 1, true, "github.com/attacker/tar"),
       ],
     ],
+    [
+      "when the release before it is fresh too, as a stolen token can publish two in a row",
+      [
+        release("7.5.22", 30, true),
+        release("7.5.99", 2, true, "github.com/attacker/tar"),
+        release("8.0.0", 1, true, "github.com/attacker/tar"),
+      ],
+    ],
   ])("doesn't trust it %s", (_, releases) => {
-    expect(trustedEarly(releases[1]!, releases)).toBe(false);
+    expect(trustedEarly(releases.at(-1)!, releases, today)).toBe(false);
   });
 });
 

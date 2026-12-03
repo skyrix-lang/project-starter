@@ -145,9 +145,10 @@ None.
   also ships counts as shipping (more early upgrades and notices, never
   fewer). The image's migrate stage, which runs `drizzle-kit` with all of
   `node_modules`, isn't counted as shipping.
-- Provenance is trusted only from the repository that published the release
-  before, with provenance too: a stolen npm token can publish with valid
-  provenance from the attacker's own repository.
+- Provenance is trusted only from the repository of the last release already
+  past the age gate, which had provenance too: a stolen npm token can
+  publish with valid provenance from the attacker's own repository, and
+  publish two releases in a row.
 - One app key sits in every repository's secrets: anyone who can read one
   repository's secrets can act as the bot on all of them.
 
