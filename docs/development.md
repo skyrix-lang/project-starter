@@ -98,24 +98,29 @@ add it before CI finishes. A test (`scripts/conflict-markers.test.ts`, in
 
 ### Bot pull requests fix themselves
 
-The **Bot fix** workflow (`scripts/bot-fix.ts`) keeps the bots' pull requests
-and the nightly moving without a session:
+The **Bot fix** workflow (`scripts/bot-fix.ts` plans it from the state of
+the pull requests and of the last nightly, hourly and after CI, a nightly or
+a push to `main`) keeps them moving without a session:
 
-- a bot's pull request in conflict with `main` (checked after each push to
-  `main` and hourly) gets `main` merged in: `yarn.lock` is rebuilt from
-  `main`'s with `yarn install`, the generated client with `yarn api:generate`,
-  and Claude resolves any other file;
+- a bot's pull request in conflict with `main` gets `main` merged in:
+  `yarn.lock` and the generated client are taken from `main` and rebuilt
+  (`yarn install`, `yarn api:generate`), and Claude resolves any other file.
+  Renovate's own pull requests are left to Renovate, which rebases them;
 - a bot's pull request whose CI failed gets a fix from Claude, unless the only
   failure is the red nightly's hold;
 - a red nightly gets a fix proposed on `nightly-fix`, unless only the audit
-  failed (the audit exceptions workflow handles that).
+  (the audit exceptions workflow), the deploy or the backup failed.
 
-Claude never pushes or merges: the workflow commits as the bot only when
-`yarn verify` passes, no conflict marker is left and, after a conflict, no
-package went back a version (`yarn lock-downgrades`). Merge when green then
-merges. Three attempts per pull request, then a comment says a person takes
-over; Claude runs at most 20 times a day per repository. It needs the bot
-app's secrets and `CLAUDE_CODE_OAUTH_TOKEN`.
+Claude never pushes or merges. The change is pushed as the bot only when
+`yarn verify` passes, no conflict marker is left and no package went back a
+version, checked with main's copy of the scripts. A change that touches a
+protected file (tests, `e2e/`, `.github/`, `.yarnrc.yml`, the audit and
+coverage files, `package.json`'s scripts) isn't pushed: the pull request gets
+the `hold` label for a person. The bot's token is only minted to push, from a
+clean repository. Pull requests labelled `hold` are left alone; three attempts
+per pull request, then a person takes over; Claude runs at most 20 times a day
+per repository. It needs the bot app's secrets and `CLAUDE_CODE_OAUTH_TOKEN`
+(or `ANTHROPIC_API_KEY`).
 
 ### The nightly
 

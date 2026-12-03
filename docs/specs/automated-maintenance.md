@@ -101,8 +101,10 @@ that branch with a fixed prompt: find the root cause in the logs, fix it with
 the repository's rules (AGENTS.md), run `yarn verify`, push. Never skip,
 disable or loosen a test or a check; never edit `yarn.lock` by hand (start
 from `main`'s and run `yarn install`, then check that no package goes back a
-version). At most two attempts per head commit; after that, a comment and the
-pull request waits.
+version). At most three attempts per pull request; after that, a comment and
+the pull request waits. A change touching tests, e2e, ci or workflow files,
+audit or coverage settings, or package.json's scripts isn't pushed: the pull
+request gets the `hold` label for a person.
 
 A red check caused by the nightly hold ("Is the nightly green?") is not a
 failure to fix: it waits for the nightly.
