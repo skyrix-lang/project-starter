@@ -92,9 +92,23 @@ then (**Run workflow** in the Actions tab runs it now):
   `E2E_BROWSERS=all E2E_RETRIES=0 yarn test:coverage`, after
   `yarn playwright install firefox webkit`.
 - **A dependency audit**, `yarn npm audit --all --recursive --severity high`:
-  new flaws appear in code that hasn't changed. To accept an advisory with no
-  fix yet, add it to `npmAuditIgnoreAdvisories` in `.yarnrc.yml`, with a
-  comment saying why and until when.
+  new flaws appear in code that hasn't changed. When it fails, the
+  `Audit exceptions` workflow (also daily) runs `yarn audit:exceptions`: a
+  flaw whose fix is younger than the 7-day age gate gets a dated exception
+  in `audit-exceptions.json`, removed (and the package upgraded) once the fix
+  is old enough; a critical flaw in a package that ships in the image is
+  upgraded at once when its fix has npm provenance from the same repository
+  as the release before it, that version alone let past the gate; a fix
+  already old enough is installed. It opens a pull request from the bot
+  (merged once green: by GitHub in a public repository, by the
+  merge-when-green job in a private one) and an issue labelled
+  `audit-exception` when the package ships. Before the audit, the nightly
+  runs `yarn audit:exceptions --check`, which fails once an exception has
+  ended, so none outlives its day even if the workflow stops working. A flaw with no fix is left to a
+  person: to accept one, add it to `audit-exceptions.json` with
+  `"manual": true`, a `"reason"` and an `"until"`, then run
+  `yarn audit:exceptions --write`. Never edit the block it writes in
+  `.yarnrc.yml` (docs/specs/automated-maintenance.md).
 - **Then the deploy** (`deploy.yml`, [auto-deploy.md](auto-deploy.md)): the
   commit checked is deployed only if everything passed, and the database is
   backed up either way.

@@ -87,9 +87,16 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: yarn
-      # High and critical advisories, in every workspace, direct or not. To
-      # accept one that has no fix yet, add it to npmAuditIgnoreAdvisories in
-      # .yarnrc.yml with a comment saying why and until when.
+      # High and critical advisories, in every workspace, direct or not. A
+      # fix too new to install gets a dated exception by itself
+      # (audit-exceptions.yml, after a failed nightly). To accept one that has
+      # no fix yet, add it to audit-exceptions.json with "manual": true, a
+      # "reason" and an "until", then run yarn audit:exceptions --write.
+      # An exception past its day, or a .yarnrc.yml block that disagrees with
+      # audit-exceptions.json, fails here even if the script that writes them
+      # stopped working: Yarn itself never ends an exception.
+      - run: yarn install --immutable
+      - run: yarn audit:exceptions --check
       - run: yarn npm audit --all --recursive --severity high
 
   # One result for the deploy: did every check pass on this commit?

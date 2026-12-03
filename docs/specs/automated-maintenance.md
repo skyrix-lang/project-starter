@@ -1,6 +1,6 @@
 # Automated maintenance: bot pull requests and audit exceptions
 
-Status: agreed
+Status: agreed (step 2 built)
 
 ## Goal
 
@@ -138,6 +138,18 @@ once green. This reverses "a fix for a red nightly waits for a person"
 ## Pages and API
 
 None.
+
+## Known limits
+
+- "Ships" is by package name: a flaw in a build-only copy of a package that
+  also ships counts as shipping (more early upgrades and notices, never
+  fewer). The image's migrate stage, which runs `drizzle-kit` with all of
+  `node_modules`, isn't counted as shipping.
+- Provenance is trusted only from the repository that published the release
+  before, with provenance too: a stolen npm token can publish with valid
+  provenance from the attacker's own repository.
+- One app key sits in every repository's secrets: anyone who can read one
+  repository's secrets can act as the bot on all of them.
 
 ## Out of scope
 

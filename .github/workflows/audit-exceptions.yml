@@ -1,0 +1,156 @@
+name: Audit exceptions
+
+# keeps the dependency audit green without a person when a flaw's fix is too
+# new to install (scripts/audit-exceptions.ts, docs/specs/automated-maintenance.md
+# step 2): a dated exception until the fix is 7 days old, an upgrade once it
+# is, an upgrade at once for a critical flaw in a shipped package whose fix has
+# trusted npm provenance. changes go in one pull request from the bot, on the
+# `audit-exceptions` branch: github merges it once green in a public
+# repository, the merge-when-green job (step 5) in a private one. an issue
+# labelled `audit-exception` tells the owner about a shipped package. the
+# nightly's `yarn audit:exceptions --check` fails once an exception ends,
+# even if this workflow stopped working.
+#
+# runs every day, after a nightly that failed, and by hand. needs the bot app
+# (BOT_APP_ID, BOT_APP_PRIVATE_KEY): its pushes run ci, the default token's
+# don't. without it, it does nothing.
+
+on:
+  schedule:
+    - cron: "17 21 * * *"
+  workflow_run:
+    workflows: [Nightly]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: audit-exceptions
+  cancel-in-progress: false
+
+env:
+  HAS_BOT: ${{ secrets.BOT_APP_ID != '' && secrets.BOT_APP_PRIVATE_KEY != '' }}
+
+jobs:
+  exceptions:
+    if: >-
+      github.event_name != 'workflow_run' ||
+      github.event.workflow_run.conclusion == 'failure'
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    steps:
+      - name: Is the bot set up?
+        if: env.HAS_BOT != 'true'
+        run: |
+          echo "::notice::No BOT_APP_ID or BOT_APP_PRIVATE_KEY in this repository (docs/new-project.md): nothing to do."
+      - id: token
+        if: env.HAS_BOT == 'true'
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ secrets.BOT_APP_ID }}
+          private-key: ${{ secrets.BOT_APP_PRIVATE_KEY }}
+      - if: env.HAS_BOT == 'true'
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          token: ${{ steps.token.outputs.token }}
+      - if: env.HAS_BOT == 'true'
+        run: corepack enable
+      - if: env.HAS_BOT == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: yarn
+      - if: env.HAS_BOT == 'true'
+        run: yarn install --immutable
+      - id: plan
+        if: env.HAS_BOT == 'true'
+        run: |
+          yarn audit:exceptions --write --plan "$RUNNER_TEMP/plan.json"
+          if git diff --quiet; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Pull request
+        if: env.HAS_BOT == 'true' && steps.plan.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          SLUG: ${{ steps.token.outputs.app-slug }}
+          PLAN: ${{ runner.temp }}/plan.json
+        run: |
+          id=$(gh api "users/$SLUG%5Bbot%5D" --jq .id)
+          email="$id+$SLUG[bot]@users.noreply.github.com"
+          git config user.name "$SLUG[bot]"
+          git config user.email "$email"
+          git switch -C audit-exceptions
+          git add audit-exceptions.json .yarnrc.yml package.json yarn.lock
+          git commit -m "Audit exceptions: $(jq -r '[(.exceptions | length | tostring) + " exceptions", (.upgrades | length | tostring) + " upgrades"] | join(", ")' "$PLAN")"
+          # the bot's own branch, rebuilt from main: pushed only when it would
+          # change, and never over someone else's commits (a fix by Claude or
+          # a person waits for them to finish)
+          if git fetch origin audit-exceptions 2>/dev/null; then
+            if git diff --quiet FETCH_HEAD HEAD; then
+              echo "The open pull request already has this change."
+              exit 0
+            fi
+            others=$(git log --format=%ae origin/main..FETCH_HEAD | grep -vxF "$email" || true)
+            if [ -n "$others" ]; then
+              echo "::warning::audit-exceptions has commits from $(echo "$others" | sort -u | tr '\n' ' '): not replacing them. It runs again tomorrow."
+              exit 0
+            fi
+          fi
+          git push --force origin audit-exceptions
+          body=$(jq -r '
+            "Written by scripts/audit-exceptions.ts (docs/specs/automated-maintenance.md, step 2).\n",
+            (.exceptions[] | if .manual
+              then "- Exception for \(.id) in `\(.package)` until \(.until), accepted by a person: \(.reason). \(.url)"
+              else "- Exception for \(.id) in `\(.package)` until \(.until): fixed in \(.fixedVersion), too new to install\(if .ships then ", ships in the image" else "" end). \(.url)" end),
+            (.ended[] | "- Ended: the exception for \(.id) in `\(.package)`."),
+            (.upgrades[] | "- Upgrade `\(.package)` to \(.version)\(if .preapproved then ", before the age gate (critical, ships, trusted provenance)" else "" end) for \(.advisories | map(tostring) | join(", ")).")
+            , (if (.unfixable | length) > 0 then "\nNo fix yet, left to a person (the nightly stays red):" else empty end),
+            (.unfixable[] | "- \(.id) in `\(.package)`: \(.url)")
+          ' "$PLAN")
+          if gh pr view audit-exceptions --json state --jq .state 2>/dev/null | grep -q OPEN; then
+            gh pr edit audit-exceptions --body "$body"
+          else
+            gh pr create --head audit-exceptions --base main --title "Audit exceptions" --body "$body"
+          fi
+          # public repositories: github merges it once the required checks
+          # pass. private ones have no auto-merge: the merge-when-green job
+          # (docs/specs/automated-maintenance.md, step 5) is what merges them.
+          gh pr merge audit-exceptions --auto --merge || echo "::notice::No auto-merge in this repository: the pull request waits for the merge-when-green job, or a person."
+      - name: Nothing left to change
+        if: env.HAS_BOT == 'true' && steps.plan.outputs.changed == 'false'
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+        run: |
+          # main already matches today's plan: an open pull request would
+          # merge exceptions that are out of date
+          if gh pr view audit-exceptions --json state --jq .state 2>/dev/null | grep -q OPEN; then
+            gh pr close audit-exceptions --delete-branch --comment "main already matches today's audit exceptions."
+          fi
+      - name: Tell the owner
+        if: env.HAS_BOT == 'true' && steps.plan.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          PLAN: ${{ runner.temp }}/plan.json
+        run: |
+          gh label create audit-exception --color FBCA04 --description "An audit exception or an early upgrade" --force
+          # one issue per title: the plan has one notice per package, and the
+          # search below skips those opened on an earlier day
+          jq -c '[.notices[]] | unique_by(.title)[]' "$PLAN" | while read -r notice; do
+            title=$(printf '%s' "$notice" | jq -r .title)
+            if gh issue list --label audit-exception --state all --search "\"$title\" in:title" --json number --jq 'length' | grep -qv '^0$'; then
+              continue
+            fi
+            gh issue create --label audit-exception --title "$title" --body "$(printf '%s' "$notice" | jq -r .body)"
+          done
+      - name: No fix
+        if: env.HAS_BOT == 'true'
+        env:
+          PLAN: ${{ runner.temp }}/plan.json
+        run: |
+          jq -r '.unfixable[] | "::warning::No fixed version yet for \(.id) in \(.package) (\(.url)): a person decides."' "$PLAN"

@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
+import { BLOCK_END, BLOCK_START } from "./audit-exceptions";
 import {
   adapt,
   decide,
   isIgnored,
+  keepProjectBlock,
   parseNameStatus,
+  PROJECT_BLOCKS,
   seeded,
+  withoutProjectBlock,
   workspaceOf,
 } from "./sync-from-starter";
 
@@ -187,5 +191,38 @@ describe("seeded", () => {
 
   it("leaves every other seeded file as the starter has it", () => {
     expect(seeded("docs/design.md", b("# Design")).toString()).toBe("# Design");
+  });
+});
+
+describe(".yarnrc.yml's audit exceptions stay the project's", () => {
+  const block = (id: string) =>
+    `${BLOCK_START}\nnpmAuditIgnoreAdvisories:\n  - "${id}"\n${BLOCK_END}`;
+
+  it("uses scripts/audit-exceptions.ts's markers", () => {
+    expect(PROJECT_BLOCKS[".yarnrc.yml"]).toEqual([BLOCK_START, BLOCK_END]);
+  });
+
+  it("puts the project's block back over the starter's", () => {
+    const starter = `enableScripts: false\nnewSetting: true\n\n${block("1")}\n`;
+    const project = `enableScripts: false\n\n${block("2")}\n`;
+    expect(keepProjectBlock(".yarnrc.yml", starter, project)).toBe(
+      `enableScripts: false\nnewSetting: true\n\n${block("2")}\n`,
+    );
+  });
+
+  it("drops the starter's block when the project has none", () => {
+    expect(
+      keepProjectBlock(".yarnrc.yml", `a: 1\n\n${block("1")}\n`, "a: 1\n"),
+    ).toBe("a: 1\n");
+  });
+
+  it("leaves the block out of the merge", () => {
+    expect(
+      withoutProjectBlock(".yarnrc.yml", `a: 1\n\n${block("1")}\nb: 2\n`),
+    ).toBe("a: 1\nb: 2\n");
+  });
+
+  it("leaves other files alone", () => {
+    expect(keepProjectBlock("package.json", "x", "y")).toBe("x");
   });
 });

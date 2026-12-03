@@ -117,7 +117,9 @@ a project gets the starter's, describing the default brand, as a starting
 point on the sync that brings it, and after that it's never changed (nor
 restored if the project deletes it). `coverage-minimums.json` works the same
 way: the starter's minimums arrive once, and the project sets its own
-(docs/development.md, "Coverage"). It never touches
+(docs/development.md, "Coverage"). So does `audit-exceptions.json`: the
+starter's exceptions arrive once, then the project's audit-exceptions
+workflow keeps its own (docs/development.md, "The nightly"). It never touches
 `yarn.lock`: when a `package.json` changed, it runs
 `yarn install`, which rewrites it. The sync tooling itself
 (`scripts/sync-from-starter.ts`, `scripts/rename.ts`, their tests and this
