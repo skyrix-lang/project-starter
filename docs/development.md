@@ -111,16 +111,20 @@ a push to `main`) keeps them moving without a session:
 - a red nightly gets a fix proposed on `nightly-fix`, unless only the audit
   (the audit exceptions workflow), the deploy or the backup failed.
 
-Claude never pushes or merges. The change is pushed as the bot only when
-`yarn verify` passes, no conflict marker is left and no package went back a
-version, checked with main's copy of the scripts. A change that touches a
-protected file (tests, `e2e/`, `.github/`, `.yarnrc.yml`, the audit and
-coverage files, `package.json`'s scripts) isn't pushed: the pull request gets
-the `hold` label for a person. The bot's token is only minted to push, from a
-clean repository. Pull requests labelled `hold` are left alone; three attempts
-per pull request, then a person takes over; Claude runs at most 20 times a day
-per repository. It needs the bot app's secrets and `CLAUDE_CODE_OAUTH_TOKEN`
-(or `ANTHROPIC_API_KEY`).
+Claude never pushes or merges, and the bot's token never shares a machine
+with the branch's code: the **Fix** job runs Claude, installs and tests with
+no write token and hands over a git bundle; the **Push** job, on a clean
+runner with `main`'s code only, checks it again (`yarn bot-fix check`: the
+fix job's own commits on the judged commit, no conflict marker, no package
+going back) and only then mints the token and pushes. A change to a protected
+file (tests, `e2e/`, `scripts/`, `docker/`, configs, `.yarnrc.yml`, the audit,
+coverage and Renovate files, any `package.json`'s scripts) is pushed with the
+`hold` label for a person; one to `.github/` is never pushed, since a workflow
+a bot edited would run with the secrets, and stays in the run's artifact. CI
+runs again on whatever is pushed. Pull requests labelled `hold` are left
+alone; three attempts per pull request, then a person takes over; Claude runs
+at most 20 times a day per repository. It needs the bot app's secrets and
+`CLAUDE_CODE_OAUTH_TOKEN` (or `ANTHROPIC_API_KEY`).
 
 ### The nightly
 
