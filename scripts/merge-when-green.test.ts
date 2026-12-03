@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   decide,
   OWN_CHECK,
+  raced,
   REQUIRED_CHECKS,
   type Check,
   type PullRequest,
@@ -275,5 +276,22 @@ describe("merge when green", () => {
     expect(run({ reviews: [approved, asked, comment] })).toEqual({
       merge: true,
     });
+  });
+
+  it("takes github's refusals when the branch moved as a race, not a failure", () => {
+    expect(
+      raced(
+        "gh: Base branch was modified. Review and try the merge again. (HTTP 405)",
+      ),
+    ).toBe(true);
+    expect(
+      raced(
+        "gh: Head branch was modified. Review and try the merge again. (HTTP 409)",
+      ),
+    ).toBe(true);
+    expect(raced("gh: Server Error (HTTP 500)")).toBe(false);
+    expect(raced("gh: Resource not accessible by integration (HTTP 403)")).toBe(
+      false,
+    );
   });
 });
