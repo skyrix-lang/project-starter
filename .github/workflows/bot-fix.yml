@@ -171,13 +171,17 @@ jobs:
         id: regenerate
         if: env.KIND == 'red'
         run: |
-          yarn api:generate || exit 0
-          changed=$(git status --porcelain | cut -c4-)
-          if [ -n "$changed" ] && ! printf '%s\n' $changed | grep -qv '^packages/api/src/generated/' && yarn verify; then
+          # back to the branch's client, untracked files included
+          restore() {
+            git checkout -- packages/api/src/generated
+            git clean -fdq -- packages/api/src/generated
+          }
+          if ! yarn api:generate; then restore; exit 0; fi
+          if git status -z --porcelain | yarn bot-fix only-generated && yarn verify; then
             echo "Regenerating the client was enough: no Claude."
             echo "done=true" >> "$GITHUB_OUTPUT"
           else
-            git checkout -- packages/api/src/generated 2>/dev/null || true
+            restore
           fi
       - name: Claude fixes it
         id: claude
