@@ -1,6 +1,6 @@
 # Automated maintenance: bot pull requests and audit exceptions
 
-Status: agreed
+Status: agreed (step 2 built)
 
 ## Goal
 

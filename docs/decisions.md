@@ -139,6 +139,22 @@ expects SBOMs and vulnerability handling for delivered software.
 **Revisit when:** a dependency truly needs its install script: allow that one
 package in `dependenciesMeta`, never globally.
 
+## Audit exceptions by age, written by a script
+
+A flaw whose fix is younger than `npmMinimalAgeGate` gets an exception until
+the day after the fix turns 7 days old, then the package is upgraded, with no
+person involved (`scripts/audit-exceptions.ts`, `audit-exceptions.json`). A
+critical flaw in a package that ships in the image is upgraded at once when
+the fix has npm provenance: only that version is allowed past the gate
+(`npmPreapprovedPackages`), and an issue says so.
+**Why:** the owner's call (2026-12-02): the 7-day gate guards against a
+malicious new release, an exception keeps a known flaw for at most 7 days,
+and adding and removing them by hand took a session every time. Provenance is
+the guard on the early upgrade, since an urgent "security fix" is a classic
+way in for a hijacked account. Reachability isn't judged: the rule is by age.
+**Revisit when:** an exception lets a flaw that mattered sit for days, or
+the early upgrade lets in a bad release.
+
 ## Each checkout is isolated
 
 The main checkout uses ports 3000 (Vite) and 3001 (BFF) and the `booking`

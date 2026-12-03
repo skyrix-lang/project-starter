@@ -1,0 +1,12 @@
+{
+  "exceptions": [
+    {
+      "id": 1250823,
+      "package": "cross-spawn",
+      "url": "https://github.com/advisories/GHSA-ghv9-86vm-4v8m",
+      "fixedVersion": "7.1.0",
+      "until": "2026-12-06",
+      "ships": false
+    }
+  ]
+}

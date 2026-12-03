@@ -118,11 +118,34 @@ Claude must never see these values: you paste them, `gh` sends them.
    fine-grained token, or `claude setup-token` for a new Claude token
    (`sk-ant-oat…`, about a year). Then update every repository that uses it.
 
+3. **Give the bot access.** The maintenance bot is a GitHub App,
+   `skyrix-maintenance-bot`: install it on the new repository
+   ([github.com/apps/skyrix-maintenance-bot/installations/new](https://github.com/apps/skyrix-maintenance-bot/installations/new)
+   → the owner → **Only select repositories** → add it), then set its two
+   secrets: the App ID, then the whole private key file (`.pem`, from the
+   app's settings, **Generate a private key** if you didn't keep one).
+
+   ```bash
+   gh secret set BOT_APP_ID -R skyrix-lang/acme-portal
+   ```
+
+   ```bash
+   gh secret set BOT_APP_PRIVATE_KEY -R skyrix-lang/acme-portal < bot.private-key.pem
+   ```
+
+   To create the app the first time: the owner's **Settings** → **Developer
+   settings** → **GitHub Apps** → **New GitHub App**, no webhook, repository
+   permissions Contents, Pull requests, Issues and Workflows read and write,
+   Checks and Actions read, installable on any account.
+
 What they do: `STARTER_SYNC_TOKEN` lets the sync workflow open pull requests
 that run CI (and push changes to workflow files), and lets the starter send
 the project its "sync now" signal. `CLAUDE_CODE_OAUTH_TOKEN` runs Claude on
 your subscription: the review on every pull request, `@claude`, and the pass
-over each sync. Without it no sync counts as clean, so none merges itself.
+over each sync. Without it no sync counts as clean, so none merges itself. The bot's
+secrets let the maintenance workflows push and open pull requests that run
+CI, as the bot rather than as you (docs/specs/automated-maintenance.md):
+without them, they do nothing.
 
 ## 5. Tell the starter about it (Claude)
 

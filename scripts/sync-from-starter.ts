@@ -47,8 +47,14 @@ export const ALWAYS_IGNORED = [
  * never changed or restored after.
  * The starter's copy is a starting point (its design.md describes the
  * default brand; the `design` skill rewrites it; coverage-minimums.json holds
- * the starter's coverage, which each project replaces with its own). */
-export const SEED_ONLY = new Set(["docs/design.md", "coverage-minimums.json"]);
+ * the starter's coverage, which each project replaces with its own;
+ * audit-exceptions.json holds the starter's audit exceptions, which
+ * scripts/audit-exceptions.ts keeps up to date in each project). */
+export const SEED_ONLY = new Set([
+  "docs/design.md",
+  "coverage-minimums.json",
+  "audit-exceptions.json",
+]);
 
 /** What a project gets the first time a seeded file arrives, where the
  * starter's copy would be wrong for it: coverage minimums of 0, since the
