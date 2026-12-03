@@ -188,11 +188,12 @@ and whenever you click **Run workflow** in the project's Actions tab.
    branch instead: the workflow dispatches itself, which needs its
    `actions: write` permission. The workflow file grants it itself, whatever
    the repository's default token permission.
-4. A **clean** sync merges itself once CI passes: the starter merged without
-   conflicts, Claude's pass succeeded, and `STARTER_SYNC_TOKEN` is set (CI
-   doesn't run otherwise). Anything else waits for you to review and merge:
-   conflicts, even ones Claude resolved, or no Claude. To review a clean sync
-   anyway, click **Disable auto-merge** on its pull request before CI ends.
+4. A sync merges itself once CI passes, conflicts resolved by Claude
+   included: GitHub's auto-merge for a clean one, the **Merge when green**
+   workflow for the rest and in private repositories (the bot app's secrets
+   needed, docs/specs/automated-maintenance.md). Conflict markers left in a
+   file fail CI, so those wait for you. To review a sync first, add the
+   `hold` label to its pull request: nothing merges it while it's there.
 
 When the starter has nothing new, it does nothing. In the starter itself (no
 `.starter.json`) it does nothing either.

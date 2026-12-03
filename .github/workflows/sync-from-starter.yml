@@ -217,9 +217,9 @@ jobs:
             printf '%s\n' '```' "$log" '```'
             echo
             if [ -z "$CLEAN" ]; then
-              echo "Review the diff, run the app if behaviour changed, and merge."
+              echo "It merges itself once CI passes (Merge when green). Add the hold label to review it first."
             else
-              echo "A clean sync: it merges itself once CI passes. Disable auto-merge to review it first."
+              echo "A clean sync: it merges itself once CI passes. Add the hold label to review it first."
             fi
           } > "$RUNNER_TEMP/body.md"
           echo "target=$target" >> "$GITHUB_OUTPUT"

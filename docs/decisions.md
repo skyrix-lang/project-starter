@@ -139,6 +139,20 @@ expects SBOMs and vulnerability handling for delivered software.
 **Revisit when:** a dependency truly needs its install script: allow that one
 package in `dependenciesMeta`, never globally.
 
+## Bot pull requests merge by rule, not by a model
+
+`scripts/merge-when-green.ts` merges a bot's pull request (Renovate non-major,
+sync, audit exceptions, nightly fix) once its checks pass on the current head,
+it has no conflict and no review asks for changes; a `hold` label keeps it.
+Claude may fix and resolve; it never merges. A sync whose conflicts Claude
+resolved merges like a clean one.
+**Why:** the owner's call (2026-12-02): nobody should have to open a session to
+merge, including in zbeul, a private repository without auto-merge. A plain,
+tested rule decides what reaches `main`, and CI plus the review are the
+checks. This reverses "conflicts, even ones Claude resolved, wait for a
+person".
+**Revisit when:** a sync or a fix that passed CI breaks production.
+
 ## Audit exceptions by age, written by a script
 
 A flaw whose fix is younger than `npmMinimalAgeGate` gets an exception until

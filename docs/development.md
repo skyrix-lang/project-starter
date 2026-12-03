@@ -78,6 +78,19 @@ Postgres and Keycloak containers. Setting up a project in an organization,
 private, on such runners: [new-project.md](new-project.md), "In an
 organization, private, on your own runners".
 
+### Bot pull requests merge themselves
+
+The **Merge when green** workflow (`scripts/merge-when-green.ts`) merges the
+bots' pull requests (Renovate's, the sync from the starter, audit exceptions,
+a nightly fix) once their required checks have passed on the current head,
+with no conflict, no other check failed or running, and no review asking for
+changes. It runs when CI finishes, when a review is left, and hourly. Renovate's
+majors are left out: Renovate marks them "Automerge: Disabled". It works in
+private repositories, where GitHub's auto-merge may not exist, and needs the
+bot app's secrets (docs/new-project.md, "Secrets"). To keep one from merging,
+add the `hold` label. `yarn merge-when-green --dry-run` (with `GH_REPO` set)
+says what it would do.
+
 ### The nightly
 
 `.github/workflows/nightly.yml` runs at 01:13, Paris time, on `main` as it is

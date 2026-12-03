@@ -50,6 +50,7 @@
     "test:coverage": "tsx scripts/coverage.ts",
     "test:watch": "vitest",
     "audit:exceptions": "tsx scripts/audit-exceptions.ts",
+    "merge-when-green": "tsx scripts/merge-when-green.ts",
     "setup": "tsx scripts/setup.ts",
     "rename": "tsx scripts/rename.ts",
     "sync-from-starter": "tsx scripts/sync-from-starter.ts",
