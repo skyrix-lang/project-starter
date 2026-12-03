@@ -1,6 +1,6 @@
 # Automated maintenance: bot pull requests and audit exceptions
 
-Status: agreed (steps 2 to 6 built; step 1 waits for the bot's user id)
+Status: built
 
 ## Goal
 
@@ -43,12 +43,14 @@ merging in zbeul, where auto-merge isn't available.
 
 ### 1. Renovate pull requests keep the generated client in step (no model)
 
-A job on pushes to `renovate/*` runs `yarn install --immutable` then
-`yarn api:generate`. If `packages/api/src/generated` changed, it commits it as
-a bot with a fixed author and pushes. Renovate's config lists that author in
-`gitIgnoredAuthors`, so Renovate keeps rebasing the branch (it stopped on
-every pull request this week once a commit wasn't its own). After a rebase
-the job runs again.
+When CI fails on a bot's pull request, the Bot fix workflow (step 3) first
+runs `yarn api:generate`: if only `packages/api/src/generated` changes and
+`yarn verify` passes, that is the fix, pushed as the bot like any other, and
+Claude isn't called. Renovate's config lists the bot's commit address in
+`gitIgnoredAuthors` (`default.json`), so Renovate keeps rebasing and updating
+the pull request after the bot's commit (it stopped on every pull request
+someone else committed to). A rebase drops the bot's commit; CI then fails
+again and the client is regenerated again, within the 3 attempts.
 
 Option, if this proves fragile: Renovate run on the maintainer's VPS, where
 `postUpgradeTasks` can run `yarn api:generate` inside Renovate's own commit.
