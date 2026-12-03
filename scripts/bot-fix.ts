@@ -1,4 +1,4 @@
-// yarn bot-fix plan
+// yarn bot-fix plan | yarn bot-fix check <clean repository>
 //
 // decides what the bot fix workflow does (docs/specs/automated-maintenance.md,
 // steps 3, 4 and 6). it reads the state, not only the event that started it,
@@ -14,7 +14,8 @@
 // - the latest nightly failed: `nightly`, claude proposes a fix on
 //   `nightly-fix`. not when only the audit failed (audit-exceptions.yml), nor
 //   when only the deploy or the backup did (infrastructure: a person), nor
-//   when a fix for that run was already tried or is open.
+//   when a fix for that run was already tried or is open, nor when its issue
+//   was closed (cancelled runs don't hide an earlier failure).
 //
 // never a pull request labelled `hold`, and at most 3 attempts per pull
 // request. claude runs at most 20 times a day per repository, red and
@@ -24,6 +25,7 @@
 
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
+import { downgrades } from "./lock-downgrades";
 import { botBranch, HOLD_LABEL, notABot, OWN_CHECK } from "./merge-when-green";
 
 export const DAILY_CLAUDE_RUNS = 20;
@@ -146,7 +148,180 @@ export function withinBudget(tasks: Task[], left: number): Task[] {
     .slice(0, Math.max(0, left));
 }
 
-// what follows talks to github; the rules above are what the tests cover.
+/**
+ * files a bot fix may not change by itself: the tests and checks that judge
+ * it, the ci and the bot's own rules, the audit, coverage and lint settings.
+ * a change to one is pushed with the `hold` label for a person, or not at
+ * all for .github/ (a workflow a bot edited would run with the secrets).
+ */
+export const PROTECTED: RegExp[] = [
+  /(^|\/)[^/]+\.(test|spec)\.[cm]?[jt]sx?$/,
+  /^e2e\//,
+  /^\.github\//,
+  /^scripts\//,
+  /^docker\//,
+  /(^|\/)\.yarnrc\.yml$/,
+  /^(audit-exceptions|coverage-minimums|renovate|default|project)\.json$/,
+  /(^|\/)(vitest|vite|playwright)\.config\.[cm]?[jt]s$/,
+  /(^|\/)vitest\.setup[^/]*$/,
+  /(^|\/)tsconfig[^/]*\.json$/,
+  /(^|\/)\.ox(lint|fmt)rc[^/]*$/,
+];
+
+export type Verdict =
+  | { result: "push" }
+  | { result: "held"; reason: string }
+  | { result: "unpushable"; reason: string }
+  | { result: "refused"; reason: string };
+
+/** what the push job does with a fix, from what it changed. */
+export function verdict(input: {
+  /** files the fix changed, leaving out what came from main as it is */
+  touched: string[];
+  /** package.json files whose scripts the fix changed */
+  scriptsChanged: string[];
+  /** lines with a conflict marker */
+  markers: string[];
+  /** packages the fix took back a version */
+  downgraded: number;
+  /** commits that aren't the bot's, or don't sit on the judged commit */
+  foreign: string[];
+}): Verdict {
+  if (input.foreign.length > 0)
+    return {
+      result: "refused",
+      reason: `not the fix job's commits: ${input.foreign.join(", ")}`,
+    };
+  if (input.markers.length > 0)
+    return {
+      result: "refused",
+      reason: `conflict markers left: ${input.markers.join(", ")}`,
+    };
+  if (input.downgraded > 0)
+    return {
+      result: "refused",
+      reason: `${input.downgraded} packages go back a version`,
+    };
+  const workflows = input.touched.filter((path) => path.startsWith(".github/"));
+  if (workflows.length > 0)
+    return {
+      result: "unpushable",
+      reason: `it changes ${workflows.join(", ")}`,
+    };
+  const held = [
+    ...input.touched.filter((path) =>
+      PROTECTED.some((pattern) => pattern.test(path)),
+    ),
+    ...input.scriptsChanged.map((path) => `${path} (scripts)`),
+  ];
+  if (held.length > 0)
+    return { result: "held", reason: `it changes ${held.join(", ")}` };
+  return { result: "push" };
+}
+
+// what follows talks to git and github; the rules above are what the tests cover.
+
+function git(repo: string, args: string[]): string {
+  return execFileSync(
+    "git",
+    ["-C", repo, "-c", "core.hooksPath=/dev/null", ...args],
+    {
+      encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
+    },
+  );
+}
+
+function gitOk(repo: string, args: string[]): boolean {
+  try {
+    git(repo, args);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * judges the fix at `head` in a clean repository, with main's copy of this
+ * script: run by the push job, which ran none of the branch's code.
+ */
+function check(repo: string): Verdict {
+  const kind = process.env.KIND ?? "";
+  const sha = process.env.SHA ?? "";
+  const main = process.env.MAIN_REF ?? "";
+  const botEmail = process.env.BOT_EMAIL ?? "";
+  const head = "HEAD";
+  const foreign: string[] = [];
+  if (!gitOk(repo, ["merge-base", "--is-ancestor", sha, head]))
+    foreign.push(`${sha} isn't under the fix`);
+  // the fix job's own commits: not in the judged commit, not from main
+  const own = git(repo, ["rev-list", head, `^${sha}`, `^${main}`])
+    .split("\n")
+    .filter(Boolean);
+  if (own.length > 2) foreign.push(`${own.length} commits`);
+  for (const commit of own) {
+    const email = git(repo, ["show", "-s", "--format=%ae", commit]).trim();
+    if (email !== botEmail) foreign.push(`${commit.slice(0, 7)} by ${email}`);
+  }
+  const fromMain = (path: string) =>
+    kind === "conflict" &&
+    gitOk(repo, ["diff", "--quiet", main, head, "--", path]);
+  const touched = git(repo, ["diff", "--name-only", sha, head])
+    .split("\n")
+    .filter(Boolean)
+    .filter((path) => !fromMain(path));
+  const scripts = (ref: string, path: string) => {
+    try {
+      return JSON.stringify(
+        (
+          JSON.parse(git(repo, ["show", `${ref}:${path}`])) as {
+            scripts?: unknown;
+          }
+        ).scripts ?? {},
+      );
+    } catch {
+      return "";
+    }
+  };
+  const scriptsChanged = touched
+    .filter((path) => path === "package.json" || path.endsWith("/package.json"))
+    .filter((path) => {
+      const now = scripts(head, path);
+      return (
+        now !== scripts(sha, path) &&
+        (kind !== "conflict" || now !== scripts(main, path))
+      );
+    });
+  let markers: string[] = [];
+  try {
+    markers = git(repo, [
+      "grep",
+      "-n",
+      "-E",
+      "^(<<<<<<<|>>>>>>>) ",
+      head,
+      "--",
+      ".",
+      ":!*.lock",
+    ])
+      .split("\n")
+      .filter(Boolean);
+  } catch {
+    markers = []; // git grep exits 1 when it finds nothing
+  }
+  const lock = (ref: string) => {
+    try {
+      return git(repo, ["show", `${ref}:yarn.lock`]);
+    } catch {
+      return "";
+    }
+  };
+  const downgraded = downgrades(
+    lock(kind === "conflict" ? main : sha),
+    lock(head),
+  ).length;
+  return verdict({ touched, scriptsChanged, markers, downgraded, foreign });
+}
 
 function gh<T>(path: string): T {
   return JSON.parse(
@@ -266,16 +441,20 @@ function nightlyTask(
   }>(
     `repos/${repository}/actions/workflows/nightly.yml/runs?status=completed`,
     "workflow_runs",
-  )[0];
+  ).find((run) => run.conclusion !== "cancelled");
   if (!latest || latest.conclusion !== "failure") return undefined;
   if (openBranches.has("nightly-fix")) {
     console.error("A nightly fix is already open: it gets its own fixes.");
     return undefined;
   }
-  // the attempt comment, on the nightly issue, names the run it tried
-  const tried = all<{ number: number }>(
+  // the attempt comment, on the nightly issue, names the run it tried; with
+  // no open issue (closed by a person) there's nothing to fix, nor anywhere
+  // to count the attempt
+  const issues = all<{ number: number }>(
     `repos/${repository}/issues?labels=nightly&state=open`,
-  ).some((issue) =>
+  );
+  if (issues.length === 0) return undefined;
+  const tried = issues.some((issue) =>
     all<{ body: string | null }>(
       `repos/${repository}/issues/${issue.number}/comments`,
     ).some((c) =>
@@ -337,6 +516,12 @@ function plan(): Task[] {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
-  if (process.argv[2] !== "plan") throw new Error("Usage: yarn bot-fix plan");
-  process.stdout.write(`${JSON.stringify(plan())}\n`);
+  const [command, repo] = process.argv.slice(2);
+  if (command === "plan") process.stdout.write(`${JSON.stringify(plan())}\n`);
+  else if (command === "check" && repo)
+    process.stdout.write(`${JSON.stringify(check(repo))}\n`);
+  else
+    throw new Error(
+      "Usage: yarn bot-fix plan | yarn bot-fix check <clean repository>",
+    );
 }

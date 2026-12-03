@@ -3,6 +3,7 @@ import {
   budgetLeft,
   nightlyNeedsFix,
   taskFor,
+  verdict,
   withinBudget,
   type BotPullRequest,
   type Task,
@@ -151,5 +152,71 @@ describe("Claude's daily budget", () => {
       "red",
     ]);
     expect(withinBudget(tasks, 0)).toEqual([]);
+  });
+});
+
+describe("the push job's verdict", () => {
+  const judge = (overrides: Partial<Parameters<typeof verdict>[0]> = {}) =>
+    verdict({
+      touched: ["packages/api/src/generated/api.ts"],
+      scriptsChanged: [],
+      markers: [],
+      downgraded: 0,
+      foreign: [],
+      ...overrides,
+    });
+
+  it("pushes a fix to ordinary files", () => {
+    expect(judge()).toEqual({ result: "push" });
+    expect(judge({ touched: ["apps/bff/src/app.ts", "package.json"] })).toEqual(
+      { result: "push" },
+    );
+  });
+
+  it.each([
+    "apps/web/src/routes/index.test.tsx",
+    "e2e/dashboard.spec.ts",
+    "scripts/merge-when-green.ts",
+    "scripts/bot-fix.ts",
+    "packages/ui/vitest.config.ts",
+    "apps/web/tsconfig.app.json",
+    ".oxlintrc.json",
+    "audit-exceptions.json",
+    "coverage-minimums.json",
+    "default.json",
+    ".yarnrc.yml",
+  ])("holds a change to %s for a person", (path) => {
+    expect(judge({ touched: ["apps/bff/src/app.ts", path] })).toMatchObject({
+      result: "held",
+    });
+  });
+
+  it("holds a change to a workspace's scripts", () => {
+    expect(
+      judge({
+        touched: ["apps/web/package.json"],
+        scriptsChanged: ["apps/web/package.json"],
+      }),
+    ).toEqual({
+      result: "held",
+      reason: "it changes apps/web/package.json (scripts)",
+    });
+  });
+
+  it("never pushes a workflow a bot changed", () => {
+    expect(judge({ touched: [".github/workflows/ci.yml"] })).toMatchObject({
+      result: "unpushable",
+    });
+  });
+
+  it.each([
+    ["conflict markers", { markers: ["a.yml:3:<<<<<<< project"] }],
+    ["a package going back", { downgraded: 2 }],
+    [
+      "commits that aren't the fix job's",
+      { foreign: ["abc1234 by someone@example.com"] },
+    ],
+  ])("refuses %s", (_, overrides) => {
+    expect(judge(overrides)).toMatchObject({ result: "refused" });
   });
 });
