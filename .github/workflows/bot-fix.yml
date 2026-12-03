@@ -165,9 +165,23 @@ jobs:
         if: env.KIND != 'conflict'
         continue-on-error: true
         run: yarn install --immutable
+      # the usual red renovate pull request: a new orval writes the client a
+      # little differently. regenerating it needs no model (step 1 of the spec)
+      - name: Try the generated client first
+        id: regenerate
+        if: env.KIND == 'red'
+        run: |
+          yarn api:generate || exit 0
+          changed=$(git status --porcelain | cut -c4-)
+          if [ -n "$changed" ] && ! printf '%s\n' $changed | grep -qv '^packages/api/src/generated/' && yarn verify; then
+            echo "Regenerating the client was enough: no Claude."
+            echo "done=true" >> "$GITHUB_OUTPUT"
+          else
+            git checkout -- packages/api/src/generated 2>/dev/null || true
+          fi
       - name: Claude fixes it
         id: claude
-        if: (env.KIND != 'conflict' || steps.merge.outputs.left != '') && steps.merge.outputs.uptodate != 'true'
+        if: (env.KIND != 'conflict' || steps.merge.outputs.left != '') && steps.merge.outputs.uptodate != 'true' && steps.regenerate.outputs.done != 'true'
         continue-on-error: true
         uses: anthropics/claude-code-action@v1
         with:

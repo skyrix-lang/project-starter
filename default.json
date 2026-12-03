@@ -8,6 +8,9 @@
   "internalChecksFilter": "strict",
   "postUpdateOptions": ["yarnDedupeHighest"],
   "automergeStrategy": "merge-commit",
+  "gitIgnoredAuthors": [
+    "364333388+skyrix-maintenance-bot[bot]@users.noreply.github.com"
+  ],
   "vulnerabilityAlerts": {
     "description": "Security fixes are labelled, so a red nightly doesn't hold them (ci.yml, \"Is the nightly green?\"): they may be what turns it green.",
     "labels": ["security"]

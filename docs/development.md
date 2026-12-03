@@ -106,8 +106,11 @@ a push to `main`) keeps them moving without a session:
   `yarn.lock` and the generated client are taken from `main` and rebuilt
   (`yarn install`, `yarn api:generate`), and Claude resolves any other file.
   Renovate's own pull requests are left to Renovate, which rebases them;
-- a bot's pull request whose CI failed gets a fix from Claude, unless the only
-  failure is the red nightly's hold;
+- a bot's pull request whose CI failed gets a fix: first `yarn api:generate`
+  alone (a new orval writing the client differently, Renovate's usual red),
+  then Claude if that wasn't it; not when the only failure is the red
+  nightly's hold. Renovate ignores the bot's commits (`gitIgnoredAuthors` in
+  `default.json`), so it keeps managing the pull request;
 - a red nightly gets a fix proposed on `nightly-fix`, unless only the audit
   (the audit exceptions workflow), the deploy or the backup failed.
 
