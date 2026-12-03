@@ -158,8 +158,12 @@ export const PROTECTED: RegExp[] = [
   /(^|\/)[^/]+\.(test|spec)\.[cm]?[jt]sx?$/,
   /^e2e\//,
   /^\.github\//,
-  /^scripts\//,
+  /^\.claude\//,
+  /(^|\/)scripts\//,
   /^docker\//,
+  /(^|\/)drizzle\//,
+  /(^|\/)(orval|drizzle)\.config\.[cm]?[jt]s$/,
+  /(^|\/)\.gitattributes$/,
   /(^|\/)\.yarnrc\.yml$/,
   /^(audit-exceptions|coverage-minimums|renovate|default|project)\.json$/,
   /(^|\/)(vitest|vite|playwright)\.config\.[cm]?[jt]s$/,
@@ -266,8 +270,18 @@ function check(repo: string): Verdict {
   const fromMain = (path: string) =>
     kind === "conflict" &&
     gitOk(repo, ["diff", "--quiet", main, head, "--", path]);
-  const touched = git(repo, ["diff", "--name-only", sha, head])
-    .split("\n")
+  // -z: raw paths (git quotes one with a tab, a quote or an accent, which
+  // would slip past the patterns); --no-renames: a move lists the path it
+  // leaves too, so moving a test away still shows the test
+  const touched = git(repo, [
+    "diff",
+    "-z",
+    "--no-renames",
+    "--name-only",
+    sha,
+    head,
+  ])
+    .split("\0")
     .filter(Boolean)
     .filter((path) => !fromMain(path));
   const scripts = (ref: string, path: string) => {

@@ -262,7 +262,7 @@ jobs:
   push:
     name: Push (${{ matrix.task.kind }} ${{ matrix.task.number || matrix.task.run }})
     needs: [plan, fix]
-    if: always() && needs.plan.outputs.tasks != '' && needs.plan.outputs.tasks != '[]'
+    if: ${{ !cancelled() && needs.plan.outputs.tasks != '' && needs.plan.outputs.tasks != '[]' }}
     runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
     strategy:
@@ -278,7 +278,10 @@ jobs:
       RUN: ${{ matrix.task.run }}
       BOT: ${{ needs.plan.outputs.bot }}
     steps:
-      # main's code only: nothing from the branch runs on this machine
+      # main's code only: nothing from the branch runs on this machine. the
+      # artifact is the fix job's, so nothing in it reaches a script: its
+      # outcome is matched against known values, and step outputs only pass
+      # through env.
       - uses: actions/checkout@v7
         with:
           ref: ${{ env.DEFAULT_BRANCH }}
@@ -300,15 +303,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          result="$RUNNER_TEMP/handover/result.json"
-          outcome=$(jq -r '.outcome // empty' "$result" 2>/dev/null || true)
-          echo "outcome=${outcome:-stopped before checking}" >> "$GITHUB_OUTPUT"
-          [ "$outcome" = ready ] || exit 0
+          outcome=$(jq -r '.outcome // empty' "$RUNNER_TEMP/handover/result.json" 2>/dev/null || true)
+          case "$outcome" in
+            ready) ;;
+            "nothing to push") echo "verdict=nothing" >> "$GITHUB_OUTPUT"; exit 0 ;;
+            "refused: yarn verify fails") echo "verdict=verify" >> "$GITHUB_OUTPUT"; exit 0 ;;
+            *) echo "verdict=stopped" >> "$GITHUB_OUTPUT"; exit 0 ;;
+          esac
           clean="$RUNNER_TEMP/clean"
           git init --quiet "$clean"
           cd "$clean"
           git -c http.extraheader="AUTHORIZATION: bearer $GH_TOKEN" fetch --quiet --no-tags \
-            "${{ github.server_url }}/${{ github.repository }}.git" "$SHA" "+refs/heads/$DEFAULT_BRANCH:refs/remotes/origin/main"
+            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$SHA" "+refs/heads/$DEFAULT_BRANCH:refs/remotes/origin/main"
           git bundle verify "$RUNNER_TEMP/handover/fix.bundle" >/dev/null
           git fetch --quiet "$RUNNER_TEMP/handover/fix.bundle" "HEAD:refs/heads/fix"
           git checkout --quiet fix
@@ -317,11 +323,15 @@ jobs:
           KIND="$KIND" SHA="$SHA" MAIN_REF=origin/main BOT_EMAIL="$id+$BOT[bot]@users.noreply.github.com" \
             yarn bot-fix check "$clean" > "$RUNNER_TEMP/verdict.json"
           cat "$RUNNER_TEMP/verdict.json"
-          echo "verdict=$(jq -r .result "$RUNNER_TEMP/verdict.json")" >> "$GITHUB_OUTPUT"
-          echo "reason=$(jq -r '.reason // ""' "$RUNNER_TEMP/verdict.json")" >> "$GITHUB_OUTPUT"
-      # minted here, on a machine that ran nothing but main's code; always,
-      # so an attempt that changed nothing still counts
+          verdict=$(jq -r .result "$RUNNER_TEMP/verdict.json")
+          case "$verdict" in push|held|unpushable|refused) ;; *) verdict=stopped ;; esac
+          echo "verdict=$verdict" >> "$GITHUB_OUTPUT"
+          # the reason names paths: one line, through env only
+          jq -r '.reason // ""' "$RUNNER_TEMP/verdict.json" | tr -d '\r' | tr '\n' ' ' | head -c 500 > "$RUNNER_TEMP/reason.txt"
+      # minted here, on a machine that ran nothing but main's code, whatever
+      # the judge said, so every attempt counts (a broken handover too)
       - id: token
+        if: ${{ !cancelled() }}
         uses: actions/create-github-app-token@v2
         with:
           app-id: ${{ secrets.BOT_APP_ID }}
@@ -340,24 +350,32 @@ jobs:
           TOKEN: ${{ steps.token.outputs.token }}
           VERDICT: ${{ steps.judge.outputs.verdict }}
         run: |
-          repo="${{ github.repository }}"
+          repo="$GITHUB_REPOSITORY"
           # still as the plan saw it: open, not held, no nightly fix opened since
           if [ -n "$NUMBER" ]; then
             state=$(gh api "repos/$repo/pulls/$NUMBER" --jq '"\(.state)-\(.labels | map(.name) | index("hold") != null)"')
-            if [ "$state" != "open-false" ]; then echo "The pull request changed since the plan ($state): nothing pushed."; exit 0; fi
+            if [ "$state" != "open-false" ]; then
+              echo "skipped=the pull request changed since the plan ($state)" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
             # held: the label goes on first, so nothing merges it meanwhile
             if [ "$VERDICT" = held ]; then gh pr edit "$NUMBER" --repo "$repo" --add-label hold; fi
-          elif gh pr list --repo "$repo" --head nightly-fix --state open --json number --jq 'length' | grep -qv '^0$'; then
-            echo "A nightly fix was opened since the plan: nothing pushed."; exit 0
+          else
+            open=$(gh pr list --repo "$repo" --head nightly-fix --state open --json number --jq 'length')
+            if [ "$open" != 0 ]; then
+              echo "skipped=a nightly fix was opened since the plan" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
           fi
           cd "$RUNNER_TEMP/clean"
           remote="https://x-access-token:$TOKEN@${GITHUB_SERVER_URL#https://}/$repo.git"
           if [ "$KIND" = nightly ]; then
-            # a closed fix leaves its branch behind
+            # a closed fix leaves its branch behind (none is open: checked above)
             git -c core.hooksPath=/dev/null push --quiet --no-verify "$remote" --delete nightly-fix 2>/dev/null || true
           fi
           # never a force push: if the branch moved since the plan, this fails
           git -c core.hooksPath=/dev/null push --quiet --no-verify "$remote" "fix:refs/heads/$BRANCH"
+          echo "pushed=true" >> "$GITHUB_OUTPUT"
           if [ "$KIND" = nightly ]; then
             label=""
             [ "$VERDICT" = held ] && label="--label hold"
@@ -366,26 +384,42 @@ jobs:
               --body "Proposed by the Bot fix workflow after nightly run $RUN failed. It merges once green (merge-when-green.yml); add the \`hold\` label to look first."
           fi
       - name: Count the attempt
-        if: always() && steps.token.outputs.token != ''
+        if: ${{ !cancelled() && steps.token.outputs.token != '' }}
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
-          RESULT: >-
-            ${{ steps.push.outcome == 'success' && (steps.judge.outputs.verdict == 'held' && format('pushed, held for a person: {0}', steps.judge.outputs.reason) || 'pushed a fix')
-            || steps.push.outcome == 'failure' && 'the push failed (the branch moved?)'
-            || steps.judge.outputs.verdict == 'unpushable' && format('not pushed: {0} (the change is in the run''s artifact)', steps.judge.outputs.reason)
-            || steps.judge.outputs.verdict == 'refused' && format('refused: {0}', steps.judge.outputs.reason)
-            || steps.judge.outputs.outcome || 'stopped before checking' }}
+          VERDICT: ${{ steps.judge.outputs.verdict }}
+          JUDGE: ${{ steps.judge.outcome }}
+          PUSH: ${{ steps.push.outcome }}
+          PUSHED: ${{ steps.push.outputs.pushed }}
+          SKIPPED: ${{ steps.push.outputs.skipped }}
         run: |
-          repo="${{ github.repository }}"
-          link="${{ github.server_url }}/$repo/actions/runs/${{ github.run_id }}"
+          repo="$GITHUB_REPOSITORY"
+          reason=$(cat "$RUNNER_TEMP/reason.txt" 2>/dev/null || true)
+          if [ "$PUSHED" = true ] && [ "$VERDICT" = held ]; then result="pushed, held for a person: $reason"
+          elif [ "$PUSHED" = true ]; then result="pushed a fix"
+          elif [ -n "$SKIPPED" ]; then result="nothing pushed: $SKIPPED"
+          elif [ "$PUSH" = failure ]; then
+            result="the push failed (the branch moved?)"
+            [ "$VERDICT" = held ] && result="$result; the hold label stays on"
+          elif [ "$JUDGE" = failure ]; then result="the check of the handed-over fix failed (see the run)"
+          else
+            case "$VERDICT" in
+              unpushable) result="not pushed: $reason (the change is in the run's artifact)" ;;
+              refused) result="refused: $reason" ;;
+              verify) result="refused: yarn verify fails" ;;
+              nothing) result="nothing to push" ;;
+              *) result="stopped before checking" ;;
+            esac
+          fi
+          link="$GITHUB_SERVER_URL/$repo/actions/runs/$GITHUB_RUN_ID"
           if [ -n "$NUMBER" ]; then
             target="$NUMBER"
             marker="<!-- bot-fix attempt -->"
-            if [ "${{ steps.judge.outputs.verdict }}" = unpushable ]; then gh pr edit "$NUMBER" --repo "$repo" --add-label hold; fi
+            if [ "$VERDICT" = unpushable ]; then gh pr edit "$NUMBER" --repo "$repo" --add-label hold; fi
           else
             target=$(gh issue list --repo "$repo" --label nightly --state open --json number --jq '.[0].number // empty')
             marker="<!-- bot-fix attempt --> nightly $RUN"
           fi
           [ -z "$target" ] && exit 0
           gh api "repos/$repo/issues/$target/comments" -f body="$marker
-          Bot fix ($KIND): $RESULT. Run: $link. After 3 attempts on a pull request, a person takes over." >/dev/null
+          Bot fix ($KIND): $result. Run: $link. After 3 attempts on a pull request, a person takes over." >/dev/null

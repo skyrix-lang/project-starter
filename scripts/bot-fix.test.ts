@@ -185,6 +185,11 @@ describe("the push job's verdict", () => {
     "coverage-minimums.json",
     "default.json",
     ".yarnrc.yml",
+    ".claude/settings.json",
+    "packages/db/drizzle/0000_init.sql",
+    "apps/bff/scripts/export-openapi.ts",
+    "packages/api/orval.config.ts",
+    ".gitattributes",
   ])("holds a change to %s for a person", (path) => {
     expect(judge({ touched: ["apps/bff/src/app.ts", path] })).toMatchObject({
       result: "held",
