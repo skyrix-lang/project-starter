@@ -170,7 +170,63 @@ export const PROTECTED: RegExp[] = [
   /(^|\/)vitest\.setup[^/]*$/,
   /(^|\/)tsconfig[^/]*\.json$/,
   /(^|\/)\.ox(lint|fmt)rc[^/]*$/,
+  /^(\.nvmrc|\.mcp\.json|\.editorconfig)$/,
 ];
+
+const DEPENDENCY_FIELDS = [
+  "dependencies",
+  "devDependencies",
+  "peerDependencies",
+  "optionalDependencies",
+];
+type Manifest = Record<string, unknown>;
+
+/**
+ * what a fix changed in a package.json, as `field` or `field.name`: anything
+ * but `version` waits for a person (adding a dependency is the owner's call,
+ * AGENTS.md). after a merge of main, a value that is the branch's or main's
+ * as it was isn't the fix's: merging renovate's bumps with main's stays
+ * automatic. `undefined` reads as a manifest that isn't valid json.
+ */
+export function manifestChanges(
+  head: Manifest | undefined,
+  before: Manifest | undefined,
+  main?: Manifest,
+): string[] {
+  if (!head || !before) return ["package.json (unreadable)"];
+  const same = (a: unknown, b: unknown) =>
+    JSON.stringify(a) === JSON.stringify(b);
+  const changes: string[] = [];
+  const fields = new Set([
+    ...Object.keys(head),
+    ...Object.keys(before),
+    ...Object.keys(main ?? {}),
+  ]);
+  for (const field of fields) {
+    if (field === "version") continue;
+    if (DEPENDENCY_FIELDS.includes(field)) {
+      const now = (head[field] ?? {}) as Record<string, unknown>;
+      const was = (before[field] ?? {}) as Record<string, unknown>;
+      const mains = (main?.[field] ?? {}) as Record<string, unknown>;
+      for (const name of Object.keys(now)) {
+        if (
+          same(now[name], was[name]) ||
+          (main && same(now[name], mains[name]))
+        )
+          continue;
+        changes.push(`${field}.${name}`);
+      }
+      continue;
+    }
+    if (
+      same(head[field], before[field]) ||
+      (main && same(head[field], main[field]))
+    )
+      continue;
+    changes.push(field);
+  }
+  return changes;
+}
 
 export type Verdict =
   | { result: "push" }
@@ -182,8 +238,8 @@ export type Verdict =
 export function verdict(input: {
   /** files the fix changed, leaving out what came from main as it is */
   touched: string[];
-  /** package.json files whose scripts the fix changed */
-  scriptsChanged: string[];
+  /** what the fix changed in package.json files, as `path (field)` */
+  manifests: string[];
   /** lines with a conflict marker */
   markers: string[];
   /** packages the fix took back a version */
@@ -216,7 +272,7 @@ export function verdict(input: {
     ...input.touched.filter((path) =>
       PROTECTED.some((pattern) => pattern.test(path)),
     ),
-    ...input.scriptsChanged.map((path) => `${path} (scripts)`),
+    ...input.manifests,
   ];
   if (held.length > 0)
     return { result: "held", reason: `it changes ${held.join(", ")}` };
@@ -284,28 +340,22 @@ function check(repo: string): Verdict {
     .split("\0")
     .filter(Boolean)
     .filter((path) => !fromMain(path));
-  const scripts = (ref: string, path: string) => {
+  const manifest = (ref: string, path: string): Manifest | undefined => {
     try {
-      return JSON.stringify(
-        (
-          JSON.parse(git(repo, ["show", `${ref}:${path}`])) as {
-            scripts?: unknown;
-          }
-        ).scripts ?? {},
-      );
+      return JSON.parse(git(repo, ["show", `${ref}:${path}`])) as Manifest;
     } catch {
-      return "";
+      return undefined;
     }
   };
-  const scriptsChanged = touched
+  const manifests = touched
     .filter((path) => path === "package.json" || path.endsWith("/package.json"))
-    .filter((path) => {
-      const now = scripts(head, path);
-      return (
-        now !== scripts(sha, path) &&
-        (kind !== "conflict" || now !== scripts(main, path))
-      );
-    });
+    .flatMap((path) =>
+      manifestChanges(
+        manifest(head, path),
+        manifest(sha, path) ?? {},
+        kind === "conflict" ? manifest(main, path) : undefined,
+      ).map((field) => `${path} (${field})`),
+    );
   let markers: string[] = [];
   try {
     markers = git(repo, [
@@ -334,7 +384,7 @@ function check(repo: string): Verdict {
     lock(kind === "conflict" ? main : sha),
     lock(head),
   ).length;
-  return verdict({ touched, scriptsChanged, markers, downgraded, foreign });
+  return verdict({ touched, manifests, markers, downgraded, foreign });
 }
 
 function gh<T>(path: string): T {

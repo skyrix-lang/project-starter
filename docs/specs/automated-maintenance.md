@@ -103,7 +103,8 @@ disable or loosen a test or a check; never edit `yarn.lock` by hand (start
 from `main`'s and run `yarn install`, then check that no package goes back a
 version). At most three attempts per pull request; after that, a comment and
 the pull request waits. A change touching tests, e2e, ci or workflow files,
-audit or coverage settings, or package.json's scripts isn't pushed: the pull
+audit or coverage settings, or anything in a package.json but its version (a new dependency
+included) is pushed held: the pull
 request gets the `hold` label for a person.
 
 A red check caused by the nightly hold ("Is the nightly green?") is not a

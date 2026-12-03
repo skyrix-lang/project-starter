@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   budgetLeft,
+  manifestChanges,
   nightlyNeedsFix,
   taskFor,
   verdict,
@@ -159,7 +160,7 @@ describe("the push job's verdict", () => {
   const judge = (overrides: Partial<Parameters<typeof verdict>[0]> = {}) =>
     verdict({
       touched: ["packages/api/src/generated/api.ts"],
-      scriptsChanged: [],
+      manifests: [],
       markers: [],
       downgraded: 0,
       foreign: [],
@@ -190,17 +191,23 @@ describe("the push job's verdict", () => {
     "apps/bff/scripts/export-openapi.ts",
     "packages/api/orval.config.ts",
     ".gitattributes",
+    "playwright.config.ts",
+    "vitest.config.ts",
+    "apps/web/vitest.setup-dom.ts",
+    ".nvmrc",
+    ".mcp.json",
+    ".editorconfig",
   ])("holds a change to %s for a person", (path) => {
     expect(judge({ touched: ["apps/bff/src/app.ts", path] })).toMatchObject({
       result: "held",
     });
   });
 
-  it("holds a change to a workspace's scripts", () => {
+  it("holds a change to a package.json", () => {
     expect(
       judge({
         touched: ["apps/web/package.json"],
-        scriptsChanged: ["apps/web/package.json"],
+        manifests: ["apps/web/package.json (scripts)"],
       }),
     ).toEqual({
       result: "held",
@@ -223,5 +230,59 @@ describe("the push job's verdict", () => {
     ],
   ])("refuses %s", (_, overrides) => {
     expect(judge(overrides)).toMatchObject({ result: "refused" });
+  });
+});
+
+describe("manifestChanges", () => {
+  const before = {
+    name: "x",
+    version: "1.0.0",
+    scripts: { check: "tsc" },
+    dependencies: { hono: "^4.6.0" },
+  };
+
+  it("lets a version change through, nothing else", () => {
+    expect(manifestChanges({ ...before, version: "1.1.0" }, before)).toEqual(
+      [],
+    );
+    expect(
+      manifestChanges({ ...before, scripts: { check: "true" } }, before),
+    ).toEqual(["scripts"]);
+    expect(
+      manifestChanges(
+        { ...before, dependencies: { hono: "^4.6.0", "left-pad": "^1.0.0" } },
+        before,
+      ),
+    ).toEqual(["dependencies.left-pad"]);
+    expect(
+      manifestChanges({ ...before, resolutions: { tar: "^8.0.2" } }, before),
+    ).toEqual(["resolutions"]);
+    expect(
+      manifestChanges({ ...before, packageManager: "yarn@9.9.9" }, before),
+    ).toEqual(["packageManager"]);
+  });
+
+  it("takes after a merge what the branch or main had, but not a new value", () => {
+    const branch = { ...before, dependencies: { hono: "^4.7.0" } };
+    const main = { ...before, devDependencies: { oxfmt: "^0.80.0" } };
+    const merged = {
+      ...before,
+      dependencies: { hono: "^4.7.0" },
+      devDependencies: { oxfmt: "^0.80.0" },
+    };
+    expect(manifestChanges(merged, branch, main)).toEqual([]);
+    expect(
+      manifestChanges(
+        { ...merged, dependencies: { hono: "^4.7.0", evil: "^1.0.0" } },
+        branch,
+        main,
+      ),
+    ).toEqual(["dependencies.evil"]);
+  });
+
+  it("holds a manifest it can't read", () => {
+    expect(manifestChanges(undefined, before)).toEqual([
+      "package.json (unreadable)",
+    ]);
   });
 });

@@ -118,7 +118,7 @@ runner with `main`'s code only, checks it again (`yarn bot-fix check`: the
 fix job's own commits on the judged commit, no conflict marker, no package
 going back) and only then mints the token and pushes. A change to a protected
 file (tests, `e2e/`, `scripts/`, `docker/`, configs, `.yarnrc.yml`, the audit,
-coverage and Renovate files, any `package.json`'s scripts) is pushed with the
+coverage and Renovate files, anything in a `package.json` but its version, so a new dependency) is pushed with the
 `hold` label for a person; one to `.github/` is never pushed, since a workflow
 a bot edited would run with the secrets, and stays in the run's artifact. CI
 runs again on whatever is pushed. Pull requests labelled `hold` are left
