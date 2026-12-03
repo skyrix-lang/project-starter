@@ -6,7 +6,9 @@ name: Sync from starter
 # came from the starter to this project (names, senders, domains), runs
 # `yarn verify`, and leaves its notes in the pull request; conflicts it can't
 # resolve leave the pull request a draft, listing them. A clean sync (no
-# conflicts, and Claude's pass succeeded) merges itself once CI passes.
+# conflicts, and Claude's pass succeeded) merges itself once CI passes, with
+# GitHub's auto-merge; one whose conflicts Claude resolved merges too, through
+# the Merge when green workflow (docs/specs/automated-maintenance.md).
 # In the starter itself (no .starter.json) it does nothing.
 # Setup and secrets: docs/starter-sync.md, "Automatic sync".
 
@@ -162,9 +164,11 @@ jobs:
         if: steps.sync.outputs.changed
         env:
           # Clean: the starter merged without conflicts and Claude adapted it
-          # to this project. Only then may the pull request merge itself; it
-          # also needs STARTER_SYNC_TOKEN, since CI never runs on a pull
-          # request opened with the default token.
+          # to this project: GitHub's auto-merge is turned on (it also needs
+          # STARTER_SYNC_TOKEN, since CI never runs on a pull request opened
+          # with the default token). A sync with conflicts Claude resolved is
+          # merged by the Merge when green workflow instead; one with
+          # conflicts left, never.
           CLEAN: ${{ !steps.sync.outputs.conflicts && steps.claude.outcome == 'success' && env.HAS_SYNC_TOKEN == 'true' && 'true' || '' }}
           GH_TOKEN: ${{ github.token }}
           PR: ${{ steps.branch.outputs.pr }}
@@ -217,9 +221,9 @@ jobs:
             printf '%s\n' '```' "$log" '```'
             echo
             if [ -z "$CLEAN" ]; then
-              echo "Review the diff, run the app if behaviour changed, and merge."
+              echo "It merges itself once CI passes (Merge when green). Add the hold label to review it first."
             else
-              echo "A clean sync: it merges itself once CI passes. Disable auto-merge to review it first."
+              echo "A clean sync: it merges itself once CI passes. Add the hold label to review it first."
             fi
           } > "$RUNNER_TEMP/body.md"
           echo "target=$target" >> "$GITHUB_OUTPUT"

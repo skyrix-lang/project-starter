@@ -1,0 +1,86 @@
+name: Merge when green
+
+# merges the bots' pull requests (renovate's, the sync from the starter,
+# audit exceptions, a nightly fix) once their checks pass on the current
+# head, with no conflict and no review asking for changes, in public and
+# private repositories alike (scripts/merge-when-green.ts,
+# docs/specs/automated-maintenance.md step 5). renovate's majors, pull
+# requests a person committed to and those labelled `hold` wait for a person;
+# a `hold` label also turns github's auto-merge off.
+#
+# every trigger here runs main's copy of this file and of the script, never
+# a pull request's: workflow_run, schedule and pull_request_target all run
+# from the default branch, and nothing below checks out a pull request.
+# (pull_request_review would run the pull request's own copy, with secrets.)
+#
+# runs when ci finishes, when a label is added (for `hold`), and every hour.
+# reads with the workflow's token; merges as the bot app (BOT_APP_ID,
+# BOT_APP_PRIVATE_KEY), whose merges start main's workflows. without the
+# app, it does nothing.
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+  pull_request_target:
+    types: [labeled]
+  schedule:
+    - cron: "41 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+  checks: read
+  statuses: read
+  issues: read
+
+concurrency:
+  group: merge-when-green
+  cancel-in-progress: false
+
+env:
+  HAS_BOT: ${{ secrets.BOT_APP_ID != '' && secrets.BOT_APP_PRIVATE_KEY != '' }}
+
+jobs:
+  merge:
+    # the name scripts/merge-when-green.ts ignores (OWN_CHECK)
+    name: Merge when green
+    if: github.event_name != 'pull_request_target' || github.event.label.name == 'hold'
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    steps:
+      - name: Is the bot set up?
+        if: env.HAS_BOT != 'true'
+        run: |
+          echo "::notice::No BOT_APP_ID or BOT_APP_PRIVATE_KEY in this repository (docs/new-project.md): nothing to do."
+      - id: token
+        if: env.HAS_BOT == 'true'
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ secrets.BOT_APP_ID }}
+          private-key: ${{ secrets.BOT_APP_PRIVATE_KEY }}
+          # only what merging needs
+          permission-contents: write
+          permission-pull-requests: write
+      - if: env.HAS_BOT == 'true'
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - if: env.HAS_BOT == 'true'
+        run: corepack enable
+      - if: env.HAS_BOT == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: yarn
+      - if: env.HAS_BOT == 'true'
+        run: yarn install --immutable
+      - if: env.HAS_BOT == 'true'
+        run: yarn merge-when-green
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MERGE_TOKEN: ${{ steps.token.outputs.token }}
+          BOT_LOGIN: ${{ steps.token.outputs.app-slug }}[bot]
+          GH_REPO: ${{ github.repository }}
