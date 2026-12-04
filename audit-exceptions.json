@@ -7,6 +7,14 @@
       "fixedVersion": "7.1.0",
       "until": "2026-12-06",
       "ships": false
+    },
+    {
+      "id": 1251546,
+      "package": "cross-spawn",
+      "url": "https://github.com/advisories/GHSA-m6qr-m48x-3xhh",
+      "fixedVersion": "7.1.0",
+      "until": "2026-12-06",
+      "ships": false
     }
   ],
   "preapproved": []
