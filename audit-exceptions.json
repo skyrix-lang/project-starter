@@ -15,6 +15,14 @@
       "fixedVersion": "7.1.0",
       "until": "2026-12-06",
       "ships": false
+    },
+    {
+      "id": 1251581,
+      "package": "cross-spawn",
+      "url": "https://github.com/advisories/GHSA-w3gc-668g-rf8f",
+      "fixedVersion": "7.1.1",
+      "until": "2026-12-06",
+      "ships": false
     }
   ],
   "preapproved": []
