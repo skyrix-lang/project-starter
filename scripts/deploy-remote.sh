@@ -39,6 +39,21 @@ for running in booking-platform-app:current booking-platform-app:latest; do
   fi
 done
 
+# A full disk fails the build half way (ENOSPC). First drop what only takes
+# room: build cache unused for 3 days (the whole server's: it costs other
+# projects a slower next build, nothing else) and this project's untagged
+# images. Then make sure the build has room, before anything is stopped.
+docker builder prune -f --filter until=72h >/dev/null 2>&1 || true
+docker image prune -f --filter "label=com.docker.compose.project=booking-platform" >/dev/null
+min_free_gb=3
+docker_root=$(docker info --format '{{.DockerRootDir}}' 2>/dev/null || echo /var/lib/docker)
+free_gb=$(df -Pk "$docker_root" 2>/dev/null | awk 'NR==2 { print int($4 / 1048576) }')
+if [ -n "$free_gb" ] && [ "$free_gb" -lt "$min_free_gb" ]; then
+  echo "Only ${free_gb} GB free for Docker (${docker_root}), ${min_free_gb} needed: not deploying, the old version keeps running." >&2
+  echo "See what takes the room with: df -h; docker system df. Never prune volumes: the database is in one." >&2
+  exit 1
+fi
+
 # Both images, by name: `migrate` has a profile, so a plain `build` skips it
 # and the next release would run the previous release's migrations. Built
 # while the old version still serves people.

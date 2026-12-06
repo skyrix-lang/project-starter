@@ -131,6 +131,22 @@ jobs:
     permissions:
       contents: read
 
+  # A runner of your own keeps what every job leaves behind (Docker's build
+  # cache, dangling images); GitHub's start empty. Nothing tagged and no
+  # volume is touched: other apps and their data may share the machine.
+  clean:
+    needs: [when, ci, audit, deploy]
+    if: always() && needs.when.outputs.go == 'true' && vars.RUNNER != ''
+    runs-on: ${{ vars.RUNNER }}
+    timeout-minutes: 10
+    permissions: {}
+    steps:
+      - if: runner.environment == 'self-hosted'
+        run: |
+          docker builder prune -f --filter until=72h
+          docker image prune -f --filter until=72h
+          df -h "$GITHUB_WORKSPACE"
+
   report:
     needs: [when, ci, audit, deploy]
     if: always() && needs.when.outputs.go == 'true'
