@@ -104,6 +104,16 @@ describe("a red pull request", () => {
     );
   });
 
+  it("still reads the log when the annotations couldn't be read", () => {
+    expect(
+      plan({
+        failures: failing(
+          failureText([], "::error::The nightly is red (#54): waits"),
+        ),
+      }),
+    ).toBe("held by the red nightly");
+  });
+
   it("counts a log it couldn't read as a real failure", () => {
     expect(plan({ failures: failing("") })).toMatchObject({ kind: "red" });
   });
