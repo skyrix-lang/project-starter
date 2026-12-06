@@ -526,3 +526,12 @@ per file (docs/development.md, "Coverage").
 **Revisit when:** the e2e run with coverage gets much slower than without, a
 project needs coverage per package, or that limit makes a ratchet fail for
 adding a test.
+
+## tar 8 through a resolution
+
+**Decision:** the root `package.json` resolves `tar` to `^8.0.2`.
+**Why:** `node-gyp` (brought in only by `fsevents`, optional, macOS) asks for
+`tar` 7, and every 7.x has high advisories fixed only in 8.0.0 and 8.0.2.
+Install scripts are off, so `node-gyp` never runs: the resolution only keeps
+the audit honest, without leaving `tar` out of it.
+**Revisit when:** `node-gyp` asks for `tar` 8 or later: remove the resolution.

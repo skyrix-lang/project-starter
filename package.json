@@ -74,5 +74,8 @@
     "apps/*",
     "packages/*"
   ],
-  "type": "module"
+  "type": "module",
+  "resolutions": {
+    "tar": "^8.0.2"
+  }
 }
