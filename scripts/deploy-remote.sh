@@ -48,6 +48,10 @@ docker image prune -f --filter "label=com.docker.compose.project=booking-platfor
 min_free_gb=3
 docker_root=$(docker info --format '{{.DockerRootDir}}' 2>/dev/null || echo /var/lib/docker)
 free_gb=$(df -Pk "$docker_root" 2>/dev/null | awk 'NR==2 { print int($4 / 1048576) }')
+if [ -z "$free_gb" ]; then
+  free_gb=$(df -Pk / 2>/dev/null | awk 'NR==2 { print int($4 / 1048576) }')
+  [ -n "$free_gb" ] || echo "Couldn't read the free disk space: deploying without that check." >&2
+fi
 if [ -n "$free_gb" ] && [ "$free_gb" -lt "$min_free_gb" ]; then
   echo "Only ${free_gb} GB free for Docker (${docker_root}), ${min_free_gb} needed: not deploying, the old version keeps running." >&2
   echo "See what takes the room with: df -h; docker system df. Never prune volumes: the database is in one." >&2
