@@ -404,6 +404,26 @@ function gh<T>(path: string): T {
   ) as T;
 }
 
+/**
+ * what a failed check says: its annotations (the ::error:: lines, which the
+ * api always serves) then its log (which can come back empty: a redirect
+ * refused, a log not stored yet).
+ */
+export function failureText(annotations: string[], log: string): string {
+  return [...annotations, log].filter(Boolean).join("\n");
+}
+
+/** a check's annotation messages, or none when the api refuses: the log is still read. */
+function annotations(repository: string, id: number): string[] {
+  try {
+    return all<{ message: string | null }>(
+      `repos/${repository}/check-runs/${id}/annotations`,
+    ).map((annotation) => annotation.message ?? "");
+  } catch {
+    return [];
+  }
+}
+
 function ghText(path: string): string {
   try {
     return execFileSync("gh", ["api", path], {
@@ -473,7 +493,10 @@ function botPullRequest(repository: string, number: number): BotPullRequest {
     ).filter((c) => (c.body ?? "").includes(ATTEMPT_MARKER)).length,
     failures: failedChecks.map((check) => ({
       name: check.name,
-      log: ghText(`repos/${repository}/actions/jobs/${check.id}/logs`),
+      log: failureText(
+        annotations(repository, check.id),
+        ghText(`repos/${repository}/actions/jobs/${check.id}/logs`),
+      ),
     })),
     failedRun: run ? Number(run) : undefined,
   };
