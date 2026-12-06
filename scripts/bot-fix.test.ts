@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   budgetLeft,
+  failureText,
   manifestChanges,
   onlyGenerated,
   nightlyNeedsFix,
@@ -91,6 +92,16 @@ describe("a red pull request", () => {
         ),
       }),
     ).toBe("held by the red nightly");
+  });
+
+  it("sees the nightly hold in the check's annotations when its log can't be read", () => {
+    const annotations = [
+      "Process completed with exit code 1.",
+      "The nightly is red (#54): this pull request waits until it's fixed.",
+    ];
+    expect(plan({ failures: failing(failureText(annotations, "")) })).toBe(
+      "held by the red nightly",
+    );
   });
 
   it("counts a log it couldn't read as a real failure", () => {
