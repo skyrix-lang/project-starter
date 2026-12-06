@@ -49,7 +49,8 @@ min_free_gb=3
 docker_root=$(docker info --format '{{.DockerRootDir}}' 2>/dev/null || echo /var/lib/docker)
 free_gb=$(df -Pk "$docker_root" 2>/dev/null | awk 'NR==2 { print int($4 / 1048576) }')
 if [ -z "$free_gb" ]; then
-  free_gb=$(df -Pk / 2>/dev/null | awk 'NR==2 { print int($4 / 1048576) }')
+  docker_root=/
+  free_gb=$(df -Pk "$docker_root" 2>/dev/null | awk 'NR==2 { print int($4 / 1048576) }')
   [ -n "$free_gb" ] || echo "Couldn't read the free disk space: deploying without that check." >&2
 fi
 if [ -n "$free_gb" ] && [ "$free_gb" -lt "$min_free_gb" ]; then
