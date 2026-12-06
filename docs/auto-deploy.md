@@ -134,10 +134,16 @@ first, from your machine.
     minute), then the rollback and a failed exit. On success it deletes
     `deploy-state` and writes the commit to `DEPLOY_DIR/deployed`.
   - `scripts/deploy-remote.sh`, in this order: tag the running image
-    `<slug>-app:previous`; build `app` and `migrate`; stop the app; back up
-    with `BACKUP_COMPARE_ROWS=1` (on failure: start the old app, exit 1);
-    write `deploy-state`; migrate and `compose up -d --wait app`, running the
-    rollback when either fails. Its prune removes untagged images only.
+    `<slug>-app:previous`; free room (build cache unused for 3 days, the
+    project's untagged images) and stop, the old version still running, when
+    Docker has less than 3 GB free; build `app` and `migrate`; stop the app;
+    back up with `BACKUP_COMPARE_ROWS=1` (on failure: start the old app, exit
+    1); write `deploy-state`; migrate and `compose up -d --wait app`, running
+    the rollback when either fails. Its prunes remove untagged images and
+    build cache only, never a volume.
+  - The nightly's `clean` job, on a runner of your own (`RUNNER`), drops
+    Docker's build cache and dangling images older than 3 days, then prints
+    the free space, so a full disk doesn't stop a build half way.
   - `scripts/rollback-remote.sh` restores the database only when
     `deploy-state` exists and the migration count changed (and starts the
     previous image even if the restore fails, saying so loudly); then tags
