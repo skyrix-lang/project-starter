@@ -332,7 +332,11 @@ jobs:
           clean="$RUNNER_TEMP/clean"
           git init --quiet "$clean"
           cd "$clean"
-          git -c http.extraheader="AUTHORIZATION: bearer $GH_TOKEN" fetch --quiet --no-tags \
+          # git over https takes the token as basic auth, as actions/checkout
+          # sends it: a bearer header gets a 401, and git then asks for a username
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          git -c http.extraheader="AUTHORIZATION: basic $auth" fetch --quiet --no-tags \
             "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$SHA" "+refs/heads/$DEFAULT_BRANCH:refs/remotes/origin/main"
           git bundle verify "$RUNNER_TEMP/handover/fix.bundle" >/dev/null
           git fetch --quiet "$RUNNER_TEMP/handover/fix.bundle" "HEAD:refs/heads/fix"
