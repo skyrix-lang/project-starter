@@ -104,7 +104,9 @@ the repository's rules (AGENTS.md), run `yarn verify`, push. Never skip,
 disable or loosen a test or a check; never edit `yarn.lock` by hand (start
 from `main`'s and run `yarn install`, then check that no package goes back a
 version). At most three attempts per pull request; after that, a comment and
-the pull request waits. A change touching tests, e2e, ci or workflow files,
+the pull request waits. A try the infrastructure stopped (a failed fetch, a
+push refused because the branch moved) is a retry, not an attempt: at most
+five, so a lasting breakage still stops. A change touching tests, e2e, ci or workflow files,
 audit or coverage settings, or anything in a package.json but its version (a new dependency
 included) is pushed held: the pull
 request gets the `hold` label for a person.

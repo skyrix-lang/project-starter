@@ -535,3 +535,16 @@ adding a test.
 Install scripts are off, so `node-gyp` never runs: the resolution only keeps
 the audit honest, without leaving `tar` out of it.
 **Revisit when:** `node-gyp` asks for `tar` 8 or later: remove the resolution.
+
+## A try the infrastructure stopped isn't an attempt
+
+**Decision:** the Bot fix workflow counts only what Claude's fix came to
+(pushed, refused, nothing to push, a broken handover) as one of the 3 attempts
+per pull request. A try the infrastructure stopped (a failed fetch, a push
+refused because Renovate rebased the branch meanwhile, a pull request changed
+since the plan) leaves a `bot-fix retry` comment instead, capped at 5.
+**Why:** on 2026-12-14 a wrong auth header made every bot fix's fetch fail
+for eleven days, and a rebase raced the first push after the fix: four of five pull
+requests reached the cap with correct fixes that never landed. The retry cap
+still stops a lasting breakage before it spends the daily budget.
+**Revisit when:** retries hit their cap often: the infrastructure needs fixing.

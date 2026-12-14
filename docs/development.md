@@ -125,7 +125,9 @@ coverage and Renovate files, anything in a `package.json` but its version, so a 
 `hold` label for a person; one to `.github/` is never pushed, since a workflow
 a bot edited would run with the secrets, and stays in the run's artifact. CI
 runs again on whatever is pushed. Pull requests labelled `hold` are left
-alone; three attempts per pull request, then a person takes over; Claude runs
+alone; three attempts per pull request, then a person takes over (a try
+the infrastructure stopped, such as a push refused because the branch moved,
+is a retry, not an attempt, with a cap of five); Claude runs
 at most 20 times a day per repository. It needs the bot app's secrets and
 `CLAUDE_CODE_OAUTH_TOKEN` (or `ANTHROPIC_API_KEY`).
 

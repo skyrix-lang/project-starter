@@ -23,10 +23,11 @@ name: Bot fix
 #   workflow a bot edited would run with the secrets): it stays an artifact.
 #
 # claude never pushes or merges; ci runs again on what's pushed, and
-# merge-when-green.yml merges. at most 3 attempts per pull request and 20
-# claude runs a day per repository; the planner reads the state, so the
-# hourly run catches what an event missed. needs the bot app and a claude
-# token; without either, it does nothing.
+# merge-when-green.yml merges. at most 3 attempts per pull request, apart
+# from 5 tries the infrastructure stopped (a failed fetch, a push refused
+# because the branch moved), and 20 claude runs a day per repository; the
+# planner reads the state, so the hourly run catches what an event missed.
+# needs the bot app and a claude token; without either, it does nothing.
 
 on:
   workflow_run:
@@ -317,6 +318,24 @@ jobs:
         with:
           name: bot-fix-${{ matrix.task.kind }}-${{ matrix.task.number || matrix.task.run }}
           path: ${{ runner.temp }}/handover
+      # its own step, only for a fix to judge: a failure here is the
+      # infrastructure's, not the fix's, and counts as a retry, not an attempt
+      - name: Fetch the judged commit and main
+        id: fetch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          outcome=$(jq -r '.outcome // empty' "$RUNNER_TEMP/handover/result.json" 2>/dev/null || true)
+          [ "$outcome" = ready ] || exit 0
+          clean="$RUNNER_TEMP/clean"
+          git init --quiet "$clean"
+          cd "$clean"
+          # git over https takes the token as basic auth, as actions/checkout
+          # sends it: a bearer header gets a 401, and git then asks for a username
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          git -c http.extraheader="AUTHORIZATION: basic $auth" fetch --quiet --no-tags \
+            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$SHA" "+refs/heads/$DEFAULT_BRANCH:refs/remotes/origin/main"
       - name: Judge the fix in a clean repository
         id: judge
         env:
@@ -330,14 +349,7 @@ jobs:
             *) echo "verdict=stopped" >> "$GITHUB_OUTPUT"; exit 0 ;;
           esac
           clean="$RUNNER_TEMP/clean"
-          git init --quiet "$clean"
           cd "$clean"
-          # git over https takes the token as basic auth, as actions/checkout
-          # sends it: a bearer header gets a 401, and git then asks for a username
-          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
-          echo "::add-mask::$auth"
-          git -c http.extraheader="AUTHORIZATION: basic $auth" fetch --quiet --no-tags \
-            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$SHA" "+refs/heads/$DEFAULT_BRANCH:refs/remotes/origin/main"
           git bundle verify "$RUNNER_TEMP/handover/fix.bundle" >/dev/null
           git fetch --quiet "$RUNNER_TEMP/handover/fix.bundle" "HEAD:refs/heads/fix"
           git checkout --quiet fix
@@ -396,8 +408,15 @@ jobs:
             # a closed fix leaves its branch behind (none is open: checked above)
             git -c core.hooksPath=/dev/null push --quiet --no-verify "$remote" --delete nightly-fix 2>/dev/null || true
           fi
-          # never a force push: if the branch moved since the plan, this fails
-          git -c core.hooksPath=/dev/null push --quiet --no-verify "$remote" "fix:refs/heads/$BRANCH"
+          # never a force push: if the branch moved since the plan, this fails,
+          # and that alone (not a lasting refusal) is a retry
+          if ! git -c core.hooksPath=/dev/null push --quiet --no-verify "$remote" "fix:refs/heads/$BRANCH" 2> "$RUNNER_TEMP/push.err"; then
+            cat "$RUNNER_TEMP/push.err" >&2
+            if grep -qE 'fetch first|non-fast-forward' "$RUNNER_TEMP/push.err"; then
+              echo "moved=true" >> "$GITHUB_OUTPUT"
+            fi
+            exit 1
+          fi
           echo "pushed=true" >> "$GITHUB_OUTPUT"
           if [ "$KIND" = nightly ]; then
             label=""
@@ -411,18 +430,26 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
           VERDICT: ${{ steps.judge.outputs.verdict }}
+          FETCH: ${{ steps.fetch.outcome }}
           JUDGE: ${{ steps.judge.outcome }}
           PUSH: ${{ steps.push.outcome }}
           PUSHED: ${{ steps.push.outputs.pushed }}
           SKIPPED: ${{ steps.push.outputs.skipped }}
+          MOVED: ${{ steps.push.outputs.moved }}
         run: |
           repo="$GITHUB_REPOSITORY"
           reason=$(cat "$RUNNER_TEMP/reason.txt" 2>/dev/null || true)
-          if [ "$PUSHED" = true ] && [ "$VERDICT" = held ]; then result="pushed, held for a person: $reason"
+          # retry: the infrastructure stopped it, not claude's fix (a cap of its own)
+          retry=false
+          if [ "$FETCH" = failure ]; then result="fetching the repository failed (see the run)"; retry=true
+          elif [ "$PUSHED" = true ] && [ "$VERDICT" = held ]; then result="pushed, held for a person: $reason"
           elif [ "$PUSHED" = true ]; then result="pushed a fix"
-          elif [ -n "$SKIPPED" ]; then result="nothing pushed: $SKIPPED"
+          elif [ -n "$SKIPPED" ]; then result="nothing pushed: $SKIPPED"; retry=true
+          elif [ "$MOVED" = true ]; then
+            result="the push was refused: the branch moved since the plan"; retry=true
+            [ "$VERDICT" = held ] && result="$result; the hold label stays on"
           elif [ "$PUSH" = failure ]; then
-            result="the push failed (the branch moved?)"
+            result="the push failed (see the run)"
             [ "$VERDICT" = held ] && result="$result; the hold label stays on"
           elif [ "$JUDGE" = failure ]; then result="the check of the handed-over fix failed (see the run)"
           else
@@ -438,6 +465,7 @@ jobs:
           if [ -n "$NUMBER" ]; then
             target="$NUMBER"
             marker="<!-- bot-fix attempt -->"
+            [ "$retry" = true ] && marker="<!-- bot-fix retry -->"
             if [ "$VERDICT" = unpushable ]; then gh pr edit "$NUMBER" --repo "$repo" --add-label hold; fi
           else
             target=$(gh issue list --repo "$repo" --label nightly --state open --json number --jq '.[0].number // empty')
@@ -445,4 +473,4 @@ jobs:
           fi
           [ -z "$target" ] && exit 0
           gh api "repos/$repo/issues/$target/comments" -f body="$marker
-          Bot fix ($KIND): $result. Run: $link. After 3 attempts on a pull request, a person takes over." >/dev/null
+          Bot fix ($KIND): $result. Run: $link. After 3 attempts on a pull request (5 for tries the infrastructure stopped), a person takes over." >/dev/null
