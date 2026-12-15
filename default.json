@@ -8,6 +8,7 @@
   "internalChecksFilter": "strict",
   "postUpdateOptions": ["yarnDedupeHighest"],
   "automergeStrategy": "merge-commit",
+  "rebaseWhen": "conflicted",
   "gitIgnoredAuthors": [
     "364333388+skyrix-maintenance-bot[bot]@users.noreply.github.com"
   ],

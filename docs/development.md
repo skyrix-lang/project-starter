@@ -105,7 +105,11 @@ a push to `main`) keeps them moving without a session:
 - a bot's pull request in conflict with `main` gets `main` merged in:
   `yarn.lock` and the generated client are taken from `main` and rebuilt
   (`yarn install`, `yarn api:generate`), and Claude resolves any other file.
-  Renovate's own pull requests are left to Renovate, which rebases them;
+  Renovate's own pull requests are left to Renovate, which rebases them,
+  until someone other than the bot commits to one. It rebases only on a
+  conflict (`rebaseWhen: conflicted` in `default.json`), not each time
+  `main` moves, so a fix's push is refused less often for a branch that
+  moved meanwhile;
 - a bot's pull request whose CI failed gets a fix: first `yarn api:generate`
   alone (a new orval writing the client differently, Renovate's usual red),
   then Claude if that wasn't it; not when the only failure is the red
