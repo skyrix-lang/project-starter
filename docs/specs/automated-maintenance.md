@@ -47,10 +47,16 @@ When CI fails on a bot's pull request, the Bot fix workflow (step 3) first
 runs `yarn api:generate`: if only `packages/api/src/generated` changes and
 `yarn verify` passes, that is the fix, pushed as the bot like any other, and
 Claude isn't called. Renovate's config lists the bot's commit address in
-`gitIgnoredAuthors` (`default.json`), so Renovate keeps rebasing and updating
-the pull request after the bot's commit (it stopped on every pull request
-someone else committed to). A rebase drops the bot's commit; CI then fails
-again and the client is regenerated again, within the 3 attempts.
+`gitIgnoredAuthors` (`default.json`), so Renovate keeps updating the pull
+request after the bot's commit (it stopped on every pull request someone else
+committed to). Renovate rebases only a pull request in conflict
+(`rebaseWhen: conflicted`), not each time `main` moves: a fix takes minutes
+from plan to push, and on 2026-12-14 both pushes the bot tried were refused
+because Renovate had rebased the branch meanwhile. A conflict or a new
+version still makes Renovate rebuild the branch, dropping the bot's commit:
+CI then fails again and the client is regenerated again, as a new attempt. A
+push refused because the branch moved since the plan is a retry instead
+(step 3).
 
 Option, if this proves fragile: Renovate run on the maintainer's VPS, where
 `postUpgradeTasks` can run `yarn api:generate` inside Renovate's own commit.
@@ -104,7 +110,9 @@ the repository's rules (AGENTS.md), run `yarn verify`, push. Never skip,
 disable or loosen a test or a check; never edit `yarn.lock` by hand (start
 from `main`'s and run `yarn install`, then check that no package goes back a
 version). At most three attempts per pull request; after that, a comment and
-the pull request waits. A change touching tests, e2e, ci or workflow files,
+the pull request waits. A try the infrastructure stopped (a failed fetch, a
+push refused because the branch moved) is a retry, not an attempt: at most
+five, so a lasting breakage still stops. A change touching tests, e2e, ci or workflow files,
 audit or coverage settings, or anything in a package.json but its version (a new dependency
 included) is pushed held: the pull
 request gets the `hold` label for a person.

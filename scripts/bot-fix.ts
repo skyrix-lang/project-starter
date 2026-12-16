@@ -18,7 +18,9 @@
 //   was closed (cancelled runs don't hide an earlier failure).
 //
 // never a pull request labelled `hold`, and at most 3 attempts per pull
-// request. claude runs at most 20 times a day per repository, red and
+// request. an attempt is what claude's fix came to (pushed, refused, nothing
+// to push); a try the infrastructure stopped (the fetch failed, the branch
+// moved) is a retry, capped apart so a lasting breakage still stops. claude runs at most 20 times a day per repository, red and
 // nightly fixes first. a plan is a json list on stdout, for the workflow's
 // matrix. needs gh with GH_TOKEN (read) and GH_REPO; BOT_LOGIN is the app's
 // login.
@@ -33,6 +35,9 @@ export const DAILY_CLAUDE_RUNS = 20;
 export const ATTEMPTS_PER_PULL_REQUEST = 3;
 /** the comment the workflow leaves on each attempt, counted for the cap */
 export const ATTEMPT_MARKER = "<!-- bot-fix attempt -->";
+export const RETRIES_PER_PULL_REQUEST = 5;
+/** the comment left when infrastructure stopped a try: not claude's attempt */
+export const RETRY_MARKER = "<!-- bot-fix retry -->";
 /** the job that may call claude, counted for the daily cap */
 export const FIX_JOB = "Fix";
 const NIGHTLY_HOLD = "The nightly is red";
@@ -65,10 +70,23 @@ export interface BotPullRequest {
   labels: string[];
   mergeable: boolean | null;
   attempts: number;
+  /** tries that infrastructure stopped before the fix could land */
+  retries: number;
   /** the head's failed checks with their logs ("" when a log couldn't be read) */
   failures: { name: string; log: string }[];
   /** the ci run those failures come from */
   failedRun?: number;
+}
+
+/** the attempts and retries the workflow's comments on a pull request count. */
+export function tries(comments: string[]): {
+  attempts: number;
+  retries: number;
+} {
+  return {
+    attempts: comments.filter((body) => body.startsWith(ATTEMPT_MARKER)).length,
+    retries: comments.filter((body) => body.startsWith(RETRY_MARKER)).length,
+  };
 }
 
 /** why a pull request gets no task, if it doesn't. */
@@ -82,6 +100,8 @@ export function skip(
   if (pr.labels.includes(HOLD_LABEL)) return `labelled ${HOLD_LABEL}`;
   if (pr.attempts >= ATTEMPTS_PER_PULL_REQUEST)
     return `${pr.attempts} attempts already: a person takes over`;
+  if (pr.retries >= RETRIES_PER_PULL_REQUEST)
+    return `${pr.retries} tries stopped by the infrastructure: a person takes over`;
   return undefined;
 }
 
@@ -477,6 +497,11 @@ function botPullRequest(repository: string, number: number): BotPullRequest {
   const run = /\/actions\/runs\/(\d+)/.exec(
     failedChecks[0]?.details_url ?? "",
   )?.[1];
+  const counted = tries(
+    all<{ body: string | null }>(
+      `repos/${repository}/issues/${number}/comments`,
+    ).map((c) => c.body ?? ""),
+  );
   return {
     number: pr.number,
     headRef: pr.head.ref,
@@ -488,9 +513,7 @@ function botPullRequest(repository: string, number: number): BotPullRequest {
     commitAuthors: all<{ author: { login: string } | null }>(
       `repos/${repository}/pulls/${number}/commits`,
     ).map((c) => c.author?.login ?? ""),
-    attempts: all<{ body: string | null }>(
-      `repos/${repository}/issues/${number}/comments`,
-    ).filter((c) => (c.body ?? "").includes(ATTEMPT_MARKER)).length,
+    ...counted,
     failures: failedChecks.map((check) => ({
       name: check.name,
       log: failureText(

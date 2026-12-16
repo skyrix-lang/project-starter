@@ -22,7 +22,8 @@ for head in $heads; do
   elif gh run rerun "$run" --failed; then
     echo "$head: CI runs again (run $run)."
   else
-    # GitHub refuses runs older than 30 days: Renovate's next rebase runs CI.
-    echo "::warning::Couldn't run CI again for $head (run $run): push to the branch, or wait for Renovate's next rebase."
+    # github refuses runs older than 30 days. renovate rebases only on a
+    # conflict or a new version (rebaseWhen: conflicted), so ask it.
+    echo "::warning::Couldn't run CI again for $head (run $run): push to the branch, or tick its rebase box in the pull request or the Dependency Dashboard."
   fi
 done

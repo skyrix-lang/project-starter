@@ -6,6 +6,7 @@ import {
   onlyGenerated,
   nightlyNeedsFix,
   taskFor,
+  tries,
   verdict,
   withinBudget,
   type BotPullRequest,
@@ -26,6 +27,7 @@ const pr = (overrides: Partial<BotPullRequest> = {}): BotPullRequest => ({
   labels: [],
   mergeable: true,
   attempts: 0,
+  retries: 0,
   failures: [],
   ...overrides,
 });
@@ -63,6 +65,31 @@ describe("a conflict", () => {
     expect(
       plan({ mergeable: false, commitAuthors: [botLogin], attempts: 3 }),
     ).toBe("3 attempts already: a person takes over");
+  });
+});
+
+describe("a try the infrastructure stopped", () => {
+  const failures = [{ name: CHECKS, log: "error TS2322" }];
+
+  it("is counted apart from the attempts, from the workflow's comments", () => {
+    expect(
+      tries([
+        "<!-- bot-fix attempt -->\nBot fix (red): refused: yarn verify fails.",
+        "<!-- bot-fix retry -->\nBot fix (red): the push was refused: the branch moved since the plan.",
+        "<!-- bot-fix retry -->\nBot fix (red): fetching the repository failed (see the run).",
+        "A person's comment quoting <!-- bot-fix attempt --> counts for nothing.",
+      ]),
+    ).toEqual({ attempts: 1, retries: 2 });
+  });
+
+  it("leaves the fix tried again until the 5th", () => {
+    expect(plan({ failures, retries: 4 })).toMatchObject({ kind: "red" });
+  });
+
+  it("stops after 5, so a lasting breakage doesn't spend the daily budget", () => {
+    expect(plan({ failures, retries: 5 })).toBe(
+      "5 tries stopped by the infrastructure: a person takes over",
+    );
   });
 });
 

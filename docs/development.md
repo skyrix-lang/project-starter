@@ -105,7 +105,11 @@ a push to `main`) keeps them moving without a session:
 - a bot's pull request in conflict with `main` gets `main` merged in:
   `yarn.lock` and the generated client are taken from `main` and rebuilt
   (`yarn install`, `yarn api:generate`), and Claude resolves any other file.
-  Renovate's own pull requests are left to Renovate, which rebases them;
+  Renovate's own pull requests are left to Renovate, which rebases them,
+  until someone other than the bot commits to one. It rebases only on a
+  conflict (`rebaseWhen: conflicted` in `default.json`), not each time
+  `main` moves, so a fix's push is refused less often for a branch that
+  moved meanwhile;
 - a bot's pull request whose CI failed gets a fix: first `yarn api:generate`
   alone (a new orval writing the client differently, Renovate's usual red),
   then Claude if that wasn't it; not when the only failure is the red
@@ -125,7 +129,9 @@ coverage and Renovate files, anything in a `package.json` but its version, so a 
 `hold` label for a person; one to `.github/` is never pushed, since a workflow
 a bot edited would run with the secrets, and stays in the run's artifact. CI
 runs again on whatever is pushed. Pull requests labelled `hold` are left
-alone; three attempts per pull request, then a person takes over; Claude runs
+alone; three attempts per pull request, then a person takes over (a try
+the infrastructure stopped, such as a push refused because the branch moved,
+is a retry, not an attempt, with a cap of five); Claude runs
 at most 20 times a day per repository. It needs the bot app's secrets and
 `CLAUDE_CODE_OAUTH_TOKEN` (or `ANTHROPIC_API_KEY`).
 

@@ -535,3 +535,37 @@ adding a test.
 Install scripts are off, so `node-gyp` never runs: the resolution only keeps
 the audit honest, without leaving `tar` out of it.
 **Revisit when:** `node-gyp` asks for `tar` 8 or later: remove the resolution.
+
+## A try the infrastructure stopped isn't an attempt
+
+**Decision:** the Bot fix workflow counts only what Claude's fix came to
+(pushed, refused, nothing to push, a broken handover) as one of the 3 attempts
+per pull request. A try the infrastructure stopped (a failed fetch, a push
+refused because Renovate rebased the branch meanwhile, a pull request changed
+since the plan) leaves a `bot-fix retry` comment instead, capped at 5.
+**Why:** on 2026-12-14 a wrong auth header made every bot fix's fetch fail
+for eleven days, and a rebase raced the first push after the fix: four of five pull
+requests reached the cap with correct fixes that never landed. The retry cap
+still stops a lasting breakage before it spends the daily budget.
+**Revisit when:** retries hit their cap often: the infrastructure needs fixing.
+
+## Renovate rebases only a pull request in conflict
+
+**Decision:** `default.json` sets `rebaseWhen: conflicted`: Renovate rebases
+its pull requests when they conflict with `main`, not each time `main` moves.
+**Why:** a bot fix takes minutes from plan to push, longer on a busy runner,
+and any merge to `main` meanwhile made Renovate rebase the branch and the
+fix's push fail: on 2026-12-14 that happened to both pushes the bot tried.
+The rulesets don't require a branch up to date with `main`
+(`scripts/setup-github.sh`), so a pull request merges without the rebase.
+The costs: its CI ran on an older `main`, so two changes that pass apart can
+break together (CI on `main` and the nightly catch that, before any deploy);
+and a pull request red because of `main` no longer turns green when `main`
+is fixed: it waits for a conflict, a new version or its rebase box, and Bot
+fix may meanwhile spend an attempt fixing on the branch what `main` already
+fixed. A held run of CI past 30 days likewise needs its rebase box
+(`scripts/rerun-held.sh`).
+**Revisit when:** `main` turns red after a Renovate merge that passed on its
+own, Bot fix fixes on a branch what `main` already fixed, or the rulesets
+start to require an up-to-date branch. The better fix then is Bot fix
+merging `main` in before calling Claude when the branch is behind.
