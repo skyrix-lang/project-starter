@@ -47,7 +47,7 @@ jobs:
           echo "::notice::No BOT_APP_ID or BOT_APP_PRIVATE_KEY in this repository (docs/new-project.md): nothing to do."
       - id: token
         if: env.HAS_BOT == 'true'
-        uses: actions/create-github-app-token@v2
+        uses: actions/create-github-app-token@v3
         with:
           app-id: ${{ secrets.BOT_APP_ID }}
           private-key: ${{ secrets.BOT_APP_PRIVATE_KEY }}
