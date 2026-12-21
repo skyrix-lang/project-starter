@@ -19,7 +19,7 @@
     "@hono/node-server": "^2.1.6",
     "@hono/zod-openapi": "^1.6.3",
     "drizzle-orm": "^0.45.4",
-    "hono": "^4.13.16",
+    "hono": "^5.0.0",
     "nodemailer": "^10.5.0",
     "openid-client": "^6.8.9",
     "zod": "^4.6.7"
