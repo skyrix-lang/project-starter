@@ -24,7 +24,7 @@ instead of sitting in the Actions tab.
   2026-12-02: it merges once green, docs/specs/automated-maintenance.md.)
 - Every project made from the starter (zbeul, platform-booking, relaxason)
   gets this through the sync. Nothing new runs until a project turns it on, as
-  with the deploy today (`DEPLOY_SSH`).
+  with the deploy today (`DEPLOY`).
 
 ## Behaviour
 
@@ -134,7 +134,7 @@ instead of sitting in the Actions tab.
 | The deploy, after a green nightly          | As today: rollback, no tag, no release. The issue is opened too, so a failed deploy is seen.                       |
 | Claude's fix                               | Its pull request goes through CI like any other. If Claude can't fix it, it says why on the issue.                 |
 | GitHub starts the nightly late             | The Paris-hour check works from the cron that fired, as `deploy.yml` does today.                                   |
-| No `DEPLOY_SSH`                            | The nightly still runs its checks and opens issues. It just doesn't deploy.                                        |
+| `DEPLOY` isn't `on`                        | The nightly still runs its checks and opens issues. It just doesn't deploy.                                        |
 
 ## Data
 

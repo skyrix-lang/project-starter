@@ -13,7 +13,7 @@ name: Deploy
 #     same. A red nightly never skips the backup.
 # "Run workflow" in the Actions tab deploys main now, whatever the hour and
 # whatever the nightly said.
-# Does nothing until the DEPLOY_SSH variable is set.
+# Does nothing until the DEPLOY variable is on.
 # Setup: docs/auto-deploy.md, and "Backups" in docs/deployment.md.
 
 on:
@@ -38,7 +38,9 @@ permissions:
 
 jobs:
   deploy:
-    if: vars.DEPLOY_SSH != ''
+    # the off switch: a variable, since a job's `if:` can't read a secret.
+    # DEPLOY_SSH as a variable is the old switch, kept until it's moved
+    if: vars.DEPLOY == 'on' || vars.DEPLOY_SSH != ''
     # Always GitHub's runner, even with the RUNNER variable: this job writes
     # the deploy key and known_hosts into the runner's home, which every job
     # on your own runner shares.
@@ -48,8 +50,10 @@ jobs:
     # you can require an approval or limit deploys to main.
     environment: production
     env:
-      DEPLOY_SSH: ${{ vars.DEPLOY_SSH }}
-      DEPLOY_PORT: ${{ vars.DEPLOY_PORT || '22' }}
+      # secrets, so the server's user, address and port show as *** in the
+      # logs; the variables are the old place, read until they're moved
+      DEPLOY_SSH: ${{ secrets.DEPLOY_SSH || vars.DEPLOY_SSH }}
+      DEPLOY_PORT: ${{ secrets.DEPLOY_PORT || vars.DEPLOY_PORT || '22' }}
       DEPLOY_DIR: ${{ vars.DEPLOY_DIR || 'apps/booking-platform' }}
       # The address to check after a deploy; empty means the server's PUBLIC_URL.
       DEPLOY_URL: ${{ vars.DEPLOY_URL }}
@@ -68,7 +72,22 @@ jobs:
         env:
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          OLD_SSH: ${{ vars.DEPLOY_SSH != '' }}
+          OLD_PORT: ${{ vars.DEPLOY_PORT != '' }}
         run: |
+          # github masks the whole secret only: ssh prints the host alone when
+          # it fails ("connect to host ... timed out"), so mask each part too
+          if [ -n "$DEPLOY_SSH" ]; then
+            echo "::add-mask::${DEPLOY_SSH#*@}"
+            echo "::add-mask::${DEPLOY_SSH%@*}"
+          fi
+          if [ "$OLD_SSH" = true ] || [ "$OLD_PORT" = true ]; then
+            echo "::warning::DEPLOY_SSH or DEPLOY_PORT is still a variable, shown in clear in this log: make them secrets of the production environment, set the DEPLOY variable to on, then delete the old variables (docs/auto-deploy.md, step 5)."
+          fi
+          if [ -z "$DEPLOY_SSH" ]; then
+            echo "::error::Set the DEPLOY_SSH secret in the production environment (docs/auto-deploy.md)."
+            exit 1
+          fi
           if [ -z "$DEPLOY_SSH_KEY" ] || [ -z "$DEPLOY_KNOWN_HOSTS" ]; then
             echo "::error::Set the DEPLOY_SSH_KEY and DEPLOY_KNOWN_HOSTS secrets in the production environment (docs/auto-deploy.md)."
             exit 1

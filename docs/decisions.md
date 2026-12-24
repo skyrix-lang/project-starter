@@ -273,7 +273,7 @@ the e2e run's `SMTP_HOST` at it, or when a provider's HTTP API is needed
 
 The starter carries the whole deploy (`yarn deploy`, the server scripts,
 `docker/compose.production.yaml`, the nightly `Deploy` workflow), first built
-for zbeul. Nothing runs until a project sets the `DEPLOY_SSH` variable. Every
+for zbeul. Nothing runs until a project sets the `DEPLOY` variable to `on`. Every
 night around 02:00 (Paris), the workflow deploys the commit the nightly just
 checked if the server doesn't run it yet and every check passed (see "A
 nightly gates the deploy"); each deploy stops the app, backs the database up
@@ -569,3 +569,17 @@ fixed. A held run of CI past 30 days likewise needs its rebase box
 own, Bot fix fixes on a branch what `main` already fixed, or the rulesets
 start to require an up-to-date branch. The better fix then is Bot fix
 merging `main` in before calling Claude when the branch is behind.
+
+## The server's address and port are secrets
+
+**Decision:** `DEPLOY_SSH` (`<user>@<server>`) and `DEPLOY_PORT` are secrets
+of the `production` environment, and the deploy's off switch is a separate
+repository variable, `DEPLOY` (`on`), since a job's `if:` can't read a secret.
+`DEPLOY_DIR` and `DEPLOY_URL` stay variables.
+**Why:** a variable is printed in clear in every run's log: on 2026-12-24
+zbeul's nightly showed its server's user, address and port to anyone who can
+read the repository's Actions. A secret shows as `***`. The folder and the
+public URL aren't secret, and as secrets would hide every mention of them in
+the logs.
+**Revisit when:** no project still has the old `DEPLOY_SSH` variable: drop
+the workflow's fallback to it.
