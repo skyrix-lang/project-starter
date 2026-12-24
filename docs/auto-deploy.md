@@ -18,9 +18,9 @@ failed check, it backs up all the same.
 `scripts/migrations-remote.sh`, `docker/compose.production.yaml`,
 `docker/backup.env.example` and `.github/workflows/deploy.yml` are in every
 project, renamed by `yarn rename`. The workflow does nothing until the
-project sets the `DEPLOY_SSH` variable, so the starter itself and projects
-that don't deploy never do. Turning it on is configuration only: a server, an
-R2 bucket, a key, two secrets and a variable. No code changes. `zbeul` was
+project sets the `DEPLOY` variable to `on`, so the starter itself and
+projects that don't deploy never do. Turning it on is configuration only: a
+server, an R2 bucket, a key, its secrets and a variable. No code changes. `zbeul` was
 the first project to use it.
 
 Each step says who does it:
@@ -41,7 +41,8 @@ In a Claude Code session in the project, say:
 
 Claude does the **Claude** steps and stops at each **You** step with what to
 run. Give it the server's address and SSH port only when a step needs them:
-they go in variables, never in a committed file.
+they go in secrets, never in a committed file or a variable (a variable is
+shown in clear in every run's log).
 
 ## How it works
 
@@ -90,8 +91,8 @@ every night, 01:13 Paris ─▶ Nightly: CI in full and an audit, on main's comm
 - **Secrets:** in a GitHub **environment** called `production`, limited to
   `main`, so only a job deploying `main` can read them. The R2 key stays on
   the server, never in GitHub.
-- **Off switch:** the workflow does nothing until the `DEPLOY_SSH`
-  repository variable is set. Delete it to pause deploys and backups.
+- **Off switch:** the workflow does nothing until the `DEPLOY` repository
+  variable is `on`. Delete it to pause deploys and backups.
 - **What fails, and what's left running:**
 
   | Fails                                   | Result                                                                 |
@@ -190,7 +191,7 @@ when they must change:
   by hand;
 - `concurrency: { group: deploy, cancel-in-progress: false }`: never
   cancelled in the middle of a migration;
-- the `deploy` job (`if: vars.DEPLOY_SSH != ''`, the off switch;
+- the `deploy` job (`if: vars.DEPLOY == 'on'`, the off switch;
   `environment: production`; checkout of the nightly's commit, or `main` by
   hand) writes the key and `known_hosts` from the secrets, then decides: a
   manual run deploys; a nightly one deploys only if the server's
@@ -199,7 +200,7 @@ when they must change:
 - a last step, `if: always()`, deletes the key.
 
 The only per-project setting is `DEPLOY_DIR`'s default (`apps/<slug>`), set
-by `yarn rename`. Merging changes deploys nothing until `DEPLOY_SSH` is set.
+by `yarn rename`. Merging changes deploys nothing until `DEPLOY` is `on`.
 
 ## 3. A key for GitHub only (You)
 
@@ -264,33 +265,47 @@ ssh-keygen -l -F "[<server>]:<port>"
 
 (For port 22, the second command is `ssh-keygen -l -F <server>`.)
 
-The variables. **`DEPLOY_SSH` must be a repository variable, not an
-environment one:** the job reads it in its `if:`, before the environment is
-loaded, so an environment variable there is never seen and every run is
-skipped.
+The server's user, address and port are secrets of the environment too:
+a variable is printed in clear in every run's log, a secret as `***`.
 
 ```bash
-gh variable set DEPLOY_SSH -R skyrix-lang/acme-portal --body "<user>@<server>"
+gh secret set DEPLOY_SSH --env production -R skyrix-lang/acme-portal --body "<user>@<server>"
+gh secret set DEPLOY_PORT --env production -R skyrix-lang/acme-portal --body "<port>"
 ```
 
-`DEPLOY_PORT` (if not 22) and `DEPLOY_DIR` (if not `apps/<slug>`) are
-variables too, not secrets: a port isn't secret, and `vars.` can't read a
-secret. Either level works for them, since a step reads them after the
-environment is loaded; set each at one level only.
+(`DEPLOY_PORT` only if not 22.) Then the off switch. **`DEPLOY` must be a
+repository variable, not an environment one:** the job reads it in its
+`if:`, before the environment is loaded (and an `if:` can't read a secret),
+so an environment variable there is never seen and every run is skipped.
 
 ```bash
-gh variable set DEPLOY_PORT --env production -R skyrix-lang/acme-portal --body "<port>"
+gh variable set DEPLOY -R skyrix-lang/acme-portal --body on
+```
+
+`DEPLOY_DIR` (if not `apps/<slug>`) and `DEPLOY_URL` (if not the server's
+`PUBLIC_URL`) stay variables: neither is secret, and a secret would turn
+every mention of them in the logs into `***`.
+
+A project set up before 2026-12 has `DEPLOY_SSH` and `DEPLOY_PORT` as
+variables: the workflow still reads them, with a warning in each run, until
+they're moved. Set the two secrets and `DEPLOY` as above, then:
+
+```bash
+gh variable delete DEPLOY_SSH -R skyrix-lang/acme-portal
+gh variable delete DEPLOY_PORT -R skyrix-lang/acme-portal   # or --env production, where it was set
 ```
 
 What goes where:
 
-| Name                 | Kind     | Level               | Holds                             |
-| -------------------- | -------- | ------------------- | --------------------------------- |
-| `DEPLOY_SSH_KEY`     | secret   | environment         | the private key                   |
-| `DEPLOY_KNOWN_HOSTS` | secret   | environment         | the server's host keys            |
-| `DEPLOY_SSH`         | variable | **repository**      | `<user>@<server>`; the off switch |
-| `DEPLOY_PORT`        | variable | environment or repo | the SSH port, if not 22           |
-| `DEPLOY_DIR`         | variable | environment or repo | the deploy folder, if not default |
+| Name                 | Kind     | Level               | Holds                                                           |
+| -------------------- | -------- | ------------------- | --------------------------------------------------------------- |
+| `DEPLOY_SSH_KEY`     | secret   | environment         | the private key                                                 |
+| `DEPLOY_KNOWN_HOSTS` | secret   | environment         | the server's host keys                                          |
+| `DEPLOY_SSH`         | secret   | environment         | `<user>@<server>`                                               |
+| `DEPLOY_PORT`        | secret   | environment         | the SSH port, if not 22; that number shows as `***` in the logs |
+| `DEPLOY`             | variable | **repository**      | `on`: the off switch                                            |
+| `DEPLOY_DIR`         | variable | environment or repo | the deploy folder, if not default                               |
+| `DEPLOY_URL`         | variable | environment or repo | the address to check, if not the server's `PUBLIC_URL`          |
 
 ## 6. Backups to Cloudflare R2 (You, then Claude)
 
@@ -352,7 +367,7 @@ gh run view "$id" -R skyrix-lang/acme-portal --log | grep -E "Backup|migrations|
 
 The public check uses the site's `PUBLIC_URL` from the server's
 `.env.production`. To check another address (a different domain in front, or
-a path that must answer), set the `DEPLOY_URL` variable, like `DEPLOY_PORT`.
+a path that must answer), set the `DEPLOY_URL` variable, like `DEPLOY_DIR`.
 
 **Try the rollback once** (You, optional, on a quiet moment): from your
 machine, on an up-to-date `main` with nothing uncommitted, run the same check against an address that doesn't answer. It
@@ -375,7 +390,7 @@ job, skipping the rest. That's expected.
 
 | Symptom                                                 | Cause, and the fix                                                                                                                                                                                                                                                                      |
 | ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The Deploy job is **skipped**                           | On one of the two nightly runs, expected: that one isn't 01:13 in Paris. On both, or on Run workflow: `DEPLOY_SSH` is missing at the **repository** level (often set on the environment instead): move it (step 5).                                                                     |
+| The Deploy job is **skipped**                           | On one of the two nightly runs, expected: that one isn't 01:13 in Paris. On both, or on Run workflow: the `DEPLOY` variable isn't `on` at the **repository** level (often set on the environment instead): move it (step 5).                                                            |
 | "The nightly failed on …: not deploying tonight"        | A nightly check failed: the night only backed up, and the `nightly` issue says which. Fix on a branch and merge; it deploys the next night (or Run workflow).                                                                                                                           |
 | "backup.env is missing" / "The backup failed"           | Step 6 isn't done, or the R2 key, bucket or account ID is wrong: the old version runs again and nothing was migrated. Run the backup by hand (step 6) to see why.                                                                                                                       |
 | "R2 holds … bytes … the upload is incomplete"           | The upload to R2 broke: nothing deployed. Usually a network hiccup; Run workflow again.                                                                                                                                                                                                 |
@@ -394,7 +409,7 @@ job, skipping the rest. That's expected.
 
 ## Day to day
 
-- **Pause:** delete the `DEPLOY_SSH` repository variable (backups stop too).
+- **Pause:** delete the `DEPLOY` repository variable (backups stop too).
   Set it again to resume.
 - **Deploy now** (an urgent fix, or after a server change): **Run workflow**.
   It backs up and stops the app for about a minute, whatever the hour.

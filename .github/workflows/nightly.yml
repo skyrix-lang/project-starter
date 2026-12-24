@@ -177,7 +177,7 @@ jobs:
               exit 0 ;;
           esac
           issue=$(gh issue list --label nightly --state open --json number --jq '.[0].number // empty')
-          # Skipped is fine for the deploy: no DEPLOY_SSH in this repository.
+          # Skipped is fine for the deploy: DEPLOY isn't on in this repository.
           if [ "$CI_RESULT" = success ] && [ "$AUDIT_RESULT" = success ] &&
             { [ "$DEPLOY_RESULT" = success ] || [ "$DEPLOY_RESULT" = skipped ]; }; then
             echo "The nightly passed on $sha."

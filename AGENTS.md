@@ -75,7 +75,8 @@ databases.
   if it all passed, with a database backup first; a red night opens a
   `nightly` issue and backs up only. To turn the deploy on: follow
   `docs/auto-deploy.md`, stopping at each step marked **You**. Never write a
-  server's address, user or port into a committed file: they go in variables.
+  server's address, user or port into a committed file: they go in secrets,
+  so the logs show them as `***`.
 - Change dependencies with `yarn workspace <name> add|remove`, never by editing
   `package.json`, so `yarn.lock` stays in sync. Install scripts are disabled and
   versions younger than 7 days are refused (`.yarnrc.yml`).
