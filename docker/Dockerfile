@@ -4,7 +4,7 @@
 
 # One base for every stage, pinned by digest so a build is repeatable: the tag
 # alone can point at a different image tomorrow. Renovate updates the digest.
-FROM node:24-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 AS base
+FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS base
 WORKDIR /app
 
 # Only what `yarn install` reads: the lockfile, Yarn's settings and every
