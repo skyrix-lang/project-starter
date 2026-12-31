@@ -739,7 +739,8 @@ function apply(result: Plan): void {
         [upgrade.package]: `^${upgrade.version}`,
       };
       writeFileSync("package.json", `${JSON.stringify(manifest, null, 2)}\n`);
-      run("yarn", ["install"]);
+      // ci makes a plain install immutable, and this one must update the lock
+      run("yarn", ["install", "--no-immutable"]);
       if (stillVulnerable())
         throw new Error(
           `${upgrade.package} is still in a vulnerable range after upgrading to ${upgrade.version}.`,
