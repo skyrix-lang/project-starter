@@ -583,3 +583,13 @@ public URL aren't secret, and as secrets would hide every mention of them in
 the logs.
 **Revisit when:** no project still has the old `DEPLOY_SSH` variable: drop
 the workflow's fallback to it.
+
+## js-yaml 4.3.3 through a resolution
+
+**Decision:** the root `package.json` resolves `js-yaml` to `^4.3.3`.
+**Why:** `orval` (dev only, it generates `packages/api`) pins `js-yaml` to
+exactly 4.3.2, which has a high advisory (GHSA-2xrw-5p2q-h55j) fixed in 4.3.3.
+No `orval` release asks for the fix yet. A patch of the same major, so `orval`
+works the same, and the generated client is unchanged.
+**Revisit when:** `orval` depends on `js-yaml` 4.3.3 or later: remove the
+resolution.
